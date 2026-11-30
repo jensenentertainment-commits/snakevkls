@@ -64,6 +64,15 @@ test("a reclaimed final page completes without fetching, replaying or fabricatin
   assert.deepEqual(events, ["complete"]);
 });
 
+test("replayed resume after completion returns stored completion without any new work", async () => {
+  const { worker, events } = scenario(12, false);
+  const completed = await worker.complete({ runId: "run-1", leaseToken: "lease" });
+  events.length = 0;
+  worker.claim = async () => ({ ...completed, acquired: false, cursor: "final", hasNextPage: false });
+  assert.deepEqual(await runPagedShopifySync(worker), completed);
+  assert.deepEqual(events, ["read"]);
+});
+
 test("protected completion hold pauses a reclaimed final page without fetching or reconciling",async()=>{
   const {worker,events}=scenario(12,false);
   assert.equal((await runPagedShopifySync(worker,{deferCompletion:true})).status,"completion_hold");

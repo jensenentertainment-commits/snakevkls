@@ -4,9 +4,6 @@ import type { ProductRow } from "./types";
 type ToastTone = "success" | "error";
 
 type Args = {
-  syncingShopify: boolean;
-  setSyncingShopify: React.Dispatch<React.SetStateAction<boolean>>;
-  setLastShopifySync: React.Dispatch<React.SetStateAction<string | null>>;
 
   editing: ProductRow | null;
   inventoryId:string;
@@ -25,9 +22,6 @@ type Args = {
 };
 
 export function useProductsActions({
-  syncingShopify,
-  setSyncingShopify,
-  setLastShopifySync,
 
   editing,
   inventoryId,
@@ -44,50 +38,6 @@ export function useProductsActions({
   showToast,
   setRecentlyUpdated,
 }: Args) {
-  async function handleShopifySync() {
-    if (syncingShopify) return;
-
-    setSyncingShopify(true);
-
-    try {
-      const res = await fetch("/api/shopify/sync-products", {
-        method: "POST",
-      });
-
-      const result = await res.json();
-
-      if (!res.ok) {
-        throw new Error(result?.error || "Shopify sync feilet");
-      }
-
-      if (result.status === "completed") {
-        setLastShopifySync(
-          new Date().toLocaleTimeString("nb-NO", {
-            hour: "2-digit",
-            minute: "2-digit",
-          })
-        );
-
-        showToast("Shopify sync fullført");
-        await loadData();
-      } else if (result.acquired === false) {
-        showToast("En Shopify-sync kj\u00f8rer allerede");
-      } else {
-        showToast(
-          `Shopify-sync lagret fremdrift etter ${result.processedCount ?? 0} produkter. Start igjen for \u00e5 fortsette.`
-        );
-        await loadData();
-      }
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Ukjent feil ved Shopify sync";
-
-      showToast(message, "error");
-    } finally {
-      setSyncingShopify(false);
-    }
-  }
-
   async function handleSave(action: PlacementAction) {
     if (!editing || saveSaving) return;
     if (!newLocation) { showToast("Velg en konkret lokasjon", "error"); return; }
@@ -133,7 +83,6 @@ export function useProductsActions({
 
 
   return {
-    handleShopifySync,
     handleSave,
   };
 }

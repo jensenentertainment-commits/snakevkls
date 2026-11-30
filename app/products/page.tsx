@@ -9,7 +9,7 @@ import { LagerViewTabs } from "../components/lager/LagerViewTabs";
 import SnakeToast from "../components/SnakeToast";
 import { useSearchParams } from "next/navigation";
 import { useRef } from "react";
-import { RefreshCw } from "lucide-react";
+import CatalogSyncAdmin from "../components/products/CatalogSyncAdmin";
 import ProductIdentity from "../components/products/ProductIdentity";
 import QuantityDiff from "../components/products/QuantityDiff";
 import PlacementDisplay from "../components/products/PlacementDisplay";
@@ -43,8 +43,6 @@ function ProductsPageContent() {
   const [zones, setZones] = useState<ZoneOption[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
-  const [syncingShopify, setSyncingShopify] = useState(false);
-  const [lastShopifySync, setLastShopifySync] = useState<string | null>(null);
   const [sortMode, setSortMode] = useState<"az" | "za">("az");
   const [editing, setEditing] = useState<ProductRow | null>(null);
   const [movementProduct, setMovementProduct] = useState<ProductRow | null>(null);
@@ -129,14 +127,10 @@ const filtered=products;
 const total=summary.total,missingCount=summary.missing,diffCount=summary.diff;
 
 const {
-  handleShopifySync,
   handleSave,
 } = useProductsActions({
 
 
-  syncingShopify,
-  setSyncingShopify,
-  setLastShopifySync,
 
 
   editing,
@@ -169,6 +163,7 @@ const {
 
 
 
+{role === "admin" && <CatalogSyncAdmin onProgress={loadData} />}
 <LagerToolbar
   left={
     <LagerViewTabs
@@ -197,30 +192,6 @@ const {
   }
   right={
     <>
-    {role === "admin" && (
-    <button
-    
-  onClick={handleShopifySync}
-  disabled={syncingShopify}
-  className="inline-flex items-center gap-2 rounded-snake-control border border-snake-border-on-dark-subtle bg-snake-app-elevated px-4 py-2 text-sm font-semibold text-snake-text-on-dark transition hover:bg-snake-surface/[0.1] hover:text-snake-text-on-dark disabled:opacity-50"
->
-  <RefreshCw
-    className={`h-4 w-4 ${
-      syncingShopify ? "animate-spin" : ""
-    }`}
-  />
-
-  {syncingShopify ? "Synker..." : "Sync Shopify"}
-</button>
-)}
-
-{lastShopifySync && (
-  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-snake-text-on-dark-muted">
-  Synket {lastShopifySync}
-</span>
-)}
-
-
       <LagerDropdown
       variant="dark"
         value={collectionFilter}

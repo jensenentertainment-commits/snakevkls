@@ -35,6 +35,34 @@ function catalog(variants: ShopifyVariantNode[], hasNextPage = false, endCursor:
   };
 }
 
+test("active unpublished variants and missing SKU are included, without publication or tag filters", async () => {
+  assert.match(SHOPIFY_CATALOG_QUERY, /product_status:active/);
+  assert.doesNotMatch(SHOPIFY_CATALOG_QUERY, /published_status|publication_id|tag:|publishedAt/);
+  const item = variant(); item.sku = null;
+  const page = await fetchShopifyCatalogPage({ cursor: null, locationId, request: async () => catalog([item]) });
+  assert.equal(page.variants[0].sku, null);
+  assert.equal(page.variants[0].shopifyVariantId, item.id);
+});
+
+test("duplicate identities, archived variants and empty advancing pages fail before persistence", async () => {
+  for (const response of [catalog([variant(), variant()]), catalog([{ ...variant(), product: { ...variant().product, status: "ARCHIVED" } }]), catalog([], true, "next")]) {
+    await assert.rejects(fetchShopifyCatalogPage({ cursor: null, locationId, request: async () => response }));
+  }
+});
+
+test("catalog transport accepts declared 2026-10 and rejects silent API fall-forward", async () => {
+  for (const actual of ["2026-10", "2027-01"]) {
+    const request = createCatalogRequest({ shop: "fixture.myshopify.com", apiVersion: "2026-10", accessToken: "synthetic", deadlineMs: Date.now() + 5000,
+      fetch: async (url) => {
+        assert.match(String(url), /\/2026-10\/graphql.json$/);
+        return Response.json({ data: { ok: true } }, { headers: { "X-Shopify-API-Version": actual } });
+      },
+    });
+    if (actual === "2026-10") assert.deepEqual(await request("query", {}), { ok: true });
+    else await assert.rejects(request("query", {}), /different API version/);
+  }
+});
+
 test("queries bound nested cost and use identical deterministic collection sorting", () => {
   assert.match(SHOPIFY_CATALOG_QUERY, /productVariants\(\s*first: 20/);
   assert.match(SHOPIFY_CATALOG_QUERY, /collections\(first: 20, sortKey: ID\)/);

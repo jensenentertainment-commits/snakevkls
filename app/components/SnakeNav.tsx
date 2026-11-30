@@ -13,7 +13,6 @@ import { usePathname } from "next/navigation";
 import {
   Activity,
   Bot,
-  Boxes,
   ClipboardCheck,
   FlaskConical,
   MapPin,
@@ -39,6 +38,19 @@ const [userMenuOpen, setUserMenuOpen] = useState(false);
 const userMenuRef = useRef<HTMLDivElement | null>(null);
 
 useEffect(() => {
+  async function loadProfile() {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+    const { data } = await supabase.from("profiles")
+      .select("role, display_name, active").eq("id", user.id).single();
+    const nextProfile = data as Profile | null;
+    setProfile(nextProfile?.active && isRole(nextProfile.role) ? nextProfile : null);
+    if (nextProfile?.active && isRole(nextProfile.role)) {
+      window.localStorage.setItem("snake_profile", JSON.stringify(nextProfile));
+    } else {
+      window.localStorage.removeItem("snake_profile");
+    }
+  }
   setMounted(true);
 
   const cached = window.localStorage.getItem("snake_profile");
@@ -81,29 +93,6 @@ useEffect(() => {
   };
 }, []);
 
-  async function loadProfile() {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) return;
-
-    const { data } = await supabase
-      .from("profiles")
-      .select("role, display_name, active")
-      .eq("id", user.id)
-      .single();
-const nextProfile = data as Profile | null;
-
-setProfile(nextProfile?.active && isRole(nextProfile.role) ? nextProfile : null);
-
-if (nextProfile?.active && isRole(nextProfile.role)) {
-  window.localStorage.setItem("snake_profile", JSON.stringify(nextProfile));
-} else {
-  window.localStorage.removeItem("snake_profile");
-}
-    
-  }
 
   const isAdmin = profile?.role === "admin";
 const pathname = usePathname();

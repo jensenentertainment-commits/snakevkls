@@ -1,6 +1,6 @@
 import { tryGetSupabaseAdmin } from "@/lib/supabase/admin";
 
-export async function shopifyGraphql<T = any>({
+export async function shopifyGraphql<T = unknown>({
   query,
   variables,
 }: {

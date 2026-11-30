@@ -120,7 +120,13 @@ export async function runPagedShopifySync<TVariant>(
   const claim = await worker.claim();
 
   if (!claim.acquired) {
-    if (options.deferCompletion && claim.hasNextPage === false && claim.pagesProcessed > 0 && claim.status !== "completed") {
+    // A repeated resume after a lost completion response must not start a new run.
+    if (claim.status === "completed") {
+      const stored = await worker.readRun(claim.runId);
+      if (stored.status !== "completed") throw new Error("Conflicting completed sync state");
+      return stored;
+    }
+    if (options.deferCompletion && claim.hasNextPage === false && claim.pagesProcessed > 0) {
       return { runId: claim.runId, status: "completion_hold", pagesProcessed: claim.pagesProcessed, cursor: claim.cursor, hasNextPage: false };
     }
     return {
@@ -181,7 +187,8 @@ export async function runPagedShopifySync<TVariant>(
     while (pagesThisInvocation < maxPages && now() - startedAt < softDurationMs) {
       const page = await worker.fetchPage(cursor);
 
-      if (page.hasNextPage && !page.endCursor) {
+      if (typeof page.hasNextPage !== "boolean" || !Array.isArray(page.variants) ||
+        (page.hasNextPage && (!page.endCursor || page.endCursor === cursor || page.variants.length === 0))) {
         throw new Error("Shopify returnerte neste side uten cursor");
       }
 

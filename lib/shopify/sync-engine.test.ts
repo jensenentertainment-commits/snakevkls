@@ -5,6 +5,36 @@ import {
   type ShopifySyncWorker,
 } from "./sync-engine.ts";
 
+test("large catalog crosses 1000 variants in bounded resumable chunks without duplicate application", async () => {
+  let pages = 0, processed = 0, status: "running" | "paused" = "running";
+  const seen = new Set<number>();
+  const snapshot = () => ({ runId: "large", status: "running" as const, cursor: pages ? String(pages) : null,
+    hasNextPage: pages < 63, processedCount: processed, skippedNoSku: 0, collectionsLinked: 0,
+    pagesProcessed: pages, leaseExpiresAt: "2026-12-01T10:00:00Z" });
+  const worker: ShopifySyncWorker<number> = {
+    async claim() { status = "running"; return { ...snapshot(), acquired: true, leaseToken: "lease" }; },
+    async readRun() { return snapshot(); },
+    async fetchPage(cursor) {
+      assert.equal(cursor, pages ? String(pages) : null);
+      return { variants: Array.from({ length: 20 }, (_, i) => pages * 20 + i), endCursor: String(pages + 1), hasNextPage: pages + 1 < 63 };
+    },
+    async applyPage(input) {
+      assert.equal(input.expectedPagesProcessed, pages);
+      for (const id of input.page.variants) { assert.equal(seen.has(id), false); seen.add(id); }
+      pages++; processed += input.page.variants.length; return snapshot();
+    },
+    async complete() { return { ...snapshot(), status: "completed", reconciledCount: 0, startedAt: "2026-11-30T10:00:00Z", completedAt: "2026-11-30T10:01:00Z" }; },
+    async pause() { status = "paused"; },
+    async fail() { assert.fail("Unexpected failure"); },
+  };
+  for (let chunk = 0; chunk < 7; chunk++) {
+    const result = await runPagedShopifySync(worker, { maxPages: 10 });
+    assert.equal(result.status, chunk < 6 ? "paused" : "completed");
+    if (chunk < 6) assert.equal(status, "paused");
+  }
+  assert.equal(processed, 1260); assert.equal(seen.size, 1260); assert.equal(pages, 63);
+});
+
 function progress(cursor: string | null, pagesProcessed: number) {
   return {
     runId: "run-1",

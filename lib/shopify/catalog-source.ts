@@ -92,6 +92,10 @@ export function createCatalogRequest(input: {
       // A 429 may contain a non-JSON body. Never treat it as a successful page.
       const json = object(await response.json().catch(() => null));
       remaining();
+      const servedVersion = response.headers.get("X-Shopify-API-Version");
+      if (servedVersion && servedVersion !== input.apiVersion) {
+        throw new Error("Shopify served a different API version; catalog checkpoint preserved");
+      }
       const cost = object(object(json.extensions).cost);
       const throttle = object(cost.throttleStatus);
       if (finiteNumber(cost.requestedQueryCost)) {
@@ -163,11 +167,19 @@ export async function fetchShopifyCatalogPage(input: {
   if (
     !Array.isArray(connection.edges) || typeof pageInfo.hasNextPage !== "boolean" ||
     (pageInfo.endCursor !== null && (typeof pageInfo.endCursor !== "string" || !pageInfo.endCursor.trim())) ||
-    (pageInfo.hasNextPage && (!pageInfo.endCursor || pageInfo.endCursor === input.cursor))
+    (pageInfo.hasNextPage && (!pageInfo.endCursor || pageInfo.endCursor === input.cursor || connection.edges.length === 0))
   ) {
     throw new Error("Shopify returned invalid variant pagination");
   }
   const variants = connection.edges.map((edge) => object(edge).node as ShopifyVariantNode);
+  const seenVariants = new Set<string>();
+  for (const variant of variants) {
+    if (!variant || !/^gid:\/\/shopify\/ProductVariant\/\d+$/.test(variant.id) ||
+      seenVariants.has(variant.id) || variant.product?.status !== "ACTIVE") {
+      throw new Error("Shopify returned duplicate, invalid or non-active variant identity");
+    }
+    seenVariants.add(variant.id);
+  }
   const snapshots = new Map<string, Awaited<ReturnType<typeof paginateProductCollections>>>();
   const firstPages = new Map<string, string>();
   for (const variant of variants) {

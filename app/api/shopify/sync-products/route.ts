@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/require-role";
+import { parseCatalogCommand } from "@/lib/shopify/sync-status";
 import {
   getLatestShopifySyncRun,
   syncShopifyProducts,
@@ -22,17 +23,23 @@ export async function GET() {
   }
 }
 
-export async function POST() {
+export async function POST(request: Request) {
  const auth = await requireRole(["admin"]);
 
 if (!auth.ok) return auth.response;
 
 const { user } = auth;
+  let command;
+  try { command = parseCatalogCommand(await request.json()); }
+  catch { return NextResponse.json({ error: "Oppdater synkstatus før oppstart eller gjenopptakelse." }, { status: 400 }); }
 
   try {
     const result = await syncShopifyProducts({
       actorEmail: user.email ?? null,
       source: "manual",
+      command,
+      maxPages: 10,
+      softDurationMs: 40_000,
     });
 
     return NextResponse.json(result, {

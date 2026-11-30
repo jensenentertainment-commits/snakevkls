@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { MapPin, Package, Plus, Trash2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import ActivityItemCard from "../../components/activity/ActivityItemCard";
+import ActivityItemCard, { type ActivityItem } from "../../components/activity/ActivityItemCard";
 import { LagerHero } from "../../components/lager/LagerHero";
 import type { Role } from "@/lib/auth/roles";
 
@@ -47,7 +47,7 @@ const canWrite =
   role === "admin" ||
   role === "user" ||
   role === "warehouse";
-const [activity, setActivity] = useState<any[]>([]);
+const [activity, setActivity] = useState<ActivityItem[]>([]);
   const inventoryItems = location?.inventory ?? [];
 
   const totalQuantity = inventoryItems.reduce(
@@ -59,15 +59,9 @@ const isHighLoad = inventoryItems.length >= 8 || totalQuantity >= 50;
 const missingZone = location ? !location.zone_id : false;
 const recentlyChanged = activity.length > 0;
 
- useEffect(() => {
-  loadRole();
-}, []);
 
-useEffect(() => {
-  if (code) loadLocation();
-}, [code]);
 
-async function loadRole() {
+const loadRole = useCallback(async () => {
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -81,9 +75,9 @@ async function loadRole() {
     .single();
 
   setRole(data?.active ? (data.role as Role) : null);
-}
+}, [supabase]);
 
-async function loadLocation() {
+const loadLocation = useCallback(async () => {
   setLoading(true);
 
     const { data, error } = await supabase
@@ -119,7 +113,7 @@ async function loadLocation() {
 } else if (data) {
   setLocation({
     ...(data as unknown as LocationDetail),
-    inventory: ((data as any).inventory ?? []) as LocationDetail["inventory"],
+    inventory: (data as unknown as LocationDetail).inventory ?? [],
   });
 
   const { data: activityData } = await supabase
@@ -147,7 +141,10 @@ async function loadLocation() {
 }
 
 setLoading(false);
-}
+}, [supabase, code]);
+
+useEffect(() => { void loadRole(); }, [loadRole]);
+useEffect(() => { if (code) void loadLocation(); }, [code, loadLocation]);
 
   async function handleUpdateQuantity(inventoryId: string, quantity: number) {
   if (quantity < 0) return;

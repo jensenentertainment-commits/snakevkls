@@ -8,9 +8,9 @@ import ts from "typescript";
 function load(path, resolve) {
   const source = readFileSync(new URL("../" + path, import.meta.url), "utf8");
   const js = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
-  const module = {exports:{}};
-  new Function("require","module","exports",js)(resolve,module,module.exports);
-  return module.exports;
+  const unit = {exports:{}};
+  new Function("require","module","exports",js)(resolve,unit,unit.exports);
+  return unit.exports;
 }
 const gate = load("lib/intelligence/assistant-availability.ts", () => { throw Error("unexpected import"); });
 function harness() {

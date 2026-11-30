@@ -1,5 +1,7 @@
 
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 type LogActivityInput = {
   entityType?: string | null;
   entityId?: string | null;
@@ -13,7 +15,7 @@ type LogActivityInput = {
 };
 
 export async function logActivity(
-  supabaseAdmin: any,
+  supabaseAdmin: SupabaseClient,
   input: LogActivityInput
 ) {
   const { error } = await supabaseAdmin.from("activity_log").insert({

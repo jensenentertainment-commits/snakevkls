@@ -10,6 +10,7 @@ import {
   Wrench,
 } from "lucide-react";
 import Link from "next/link";
+import { createElement } from "react";
 import { formatAction, formatRelativeTime, getActivityTone } from "./utils";
 
 export type ActivityItem = {
@@ -136,7 +137,7 @@ export default function ActivityItemCard({
 
   const locationHref = getLocationHref(item.metadata);
   const tone = getActivityTone(item.action);
-  const Icon = getActivityIcon(item.action);
+  const icon = createElement(getActivityIcon(item.action), { className: "h-5 w-5" });
   const shell = getActivityShell(item.action);
   const metadataLines = getMetadataLines(item.metadata);
   const actor = item.actor_name || item.actor_email || "System";
@@ -147,7 +148,7 @@ export default function ActivityItemCard({
         <div
          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border ${shell}`}
         >
-          <Icon className="h-5 w-5" />
+          {icon}
         </div>
 
         <div className="min-w-0 flex-1">

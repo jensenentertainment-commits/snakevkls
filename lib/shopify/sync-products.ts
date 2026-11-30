@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { catalogApiVersion } from "./catalog-api-version";
+import type { CatalogCommand, CatalogStatus } from "./sync-status";
 import { tryGetSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   runPagedShopifySync,
@@ -24,6 +26,7 @@ type SyncOptions = {
   source?: "manual" | "cron";
   maxPages?: number;
   softDurationMs?: number;
+  command?: CatalogCommand;
 };
 
 async function logShopifySync(
@@ -61,7 +64,8 @@ function rpcResult<T>(data: unknown, error: { message: string } | null): T {
 
 export async function syncShopifyProducts(options: SyncOptions = {}) {
   const shop = process.env.SHOPIFY_STORE_DOMAIN;
-  const apiVersion = process.env.SHOPIFY_API_VERSION ?? "2026-04";
+  const apiVersion = catalogApiVersion(process.env);
+  const invocationDeadline = Date.now() + (options.softDurationMs ?? 240_000);
   const supabaseAdmin = tryGetSupabaseAdmin();
 
   if (!shop || !supabaseAdmin) {
@@ -119,8 +123,12 @@ export async function syncShopifyProducts(options: SyncOptions = {}) {
     },
     async claim() {
       const { data, error } = await supabaseAdmin.rpc(
-        "claim_shopify_sync_run",
-        {
+        options.command ? "claim_shopify_catalog_run_v2" : "claim_shopify_sync_run",
+        options.command ? {
+          expected_run_id: options.command.expectedRunId,
+          start_new: options.command.action === "start",
+          requested_actor_email: options.actorEmail ?? null,
+        } : {
           requested_source: source,
           requested_actor_email: options.actorEmail ?? null,
           requested_lease_seconds: 90,
@@ -156,7 +164,7 @@ export async function syncShopifyProducts(options: SyncOptions = {}) {
       const leaseDeadline = leaseExpiresAt
         ? Date.parse(leaseExpiresAt) - 10_000
         : Infinity;
-      const deadlineMs = Math.min(Date.now() + 60_000, leaseDeadline);
+      const deadlineMs = Math.min(Date.now() + 60_000, leaseDeadline, invocationDeadline);
       const config = await getConnectionConfig();
       return fetchShopifyCatalogPage({
         cursor,
@@ -274,9 +282,7 @@ export async function getLatestShopifySyncRun() {
   if (!supabaseAdmin) {
     throw new Error("Mangler env vars");
   }
-  const { data, error } = await supabaseAdmin.rpc("get_shopify_sync_run", {
-    requested_run_id: null,
-  });
+  const { data, error } = await supabaseAdmin.rpc("get_shopify_catalog_status_v1");
 
-  return rpcResult<Record<string, unknown>>(data, error);
+  return rpcResult<CatalogStatus>(data, error);
 }

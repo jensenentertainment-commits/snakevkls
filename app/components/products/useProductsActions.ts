@@ -4,12 +4,12 @@ import type { ProductRow } from "./types";
 type ToastTone = "success" | "error";
 
 type Args = {
-  products: ProductRow[];
   syncingShopify: boolean;
   setSyncingShopify: React.Dispatch<React.SetStateAction<boolean>>;
   setLastShopifySync: React.Dispatch<React.SetStateAction<string | null>>;
 
   editing: ProductRow | null;
+  inventoryId:string;
   setEditing: React.Dispatch<React.SetStateAction<ProductRow | null>>;
   newLocation: string;
   setNewLocation: React.Dispatch<React.SetStateAction<string>>;
@@ -18,16 +18,6 @@ type Args = {
   saveSaving: boolean;
   setSaveSaving: React.Dispatch<React.SetStateAction<boolean>>;
 
-  movementProduct: ProductRow | null;
-  setMovementProduct: React.Dispatch<React.SetStateAction<ProductRow | null>>;
-  movementQty: string;
-  setMovementQty: React.Dispatch<React.SetStateAction<string>>;
-  movementReason: string;
-  setMovementReason: React.Dispatch<React.SetStateAction<string>>;
-  movementNote: string;
-  setMovementNote: React.Dispatch<React.SetStateAction<string>>;
-  movementSaving: boolean;
-  setMovementSaving: React.Dispatch<React.SetStateAction<boolean>>;
 
   loadData: () => Promise<void>;
   showToast: (message: string, tone?: ToastTone) => void;
@@ -40,6 +30,7 @@ export function useProductsActions({
   setLastShopifySync,
 
   editing,
+  inventoryId,
   setEditing,
   newLocation,
   setNewLocation,
@@ -48,16 +39,6 @@ export function useProductsActions({
   saveSaving,
   setSaveSaving,
 
-  movementProduct,
-  setMovementProduct,
-  movementQty,
-  setMovementQty,
-  movementReason,
-  setMovementReason,
-  movementNote,
-  setMovementNote,
-  movementSaving,
-  setMovementSaving,
 
   loadData,
   showToast,
@@ -113,7 +94,7 @@ export function useProductsActions({
 
     setSaveSaving(true);
 
-    const existing = editing.inventory?.[0];
+    const existing = editing.inventory.find(i=>i.id===inventoryId);
 
     try {
       const res = await fetch("/api/inventory/placement", {
@@ -150,61 +131,9 @@ export function useProductsActions({
     }
   }
 
-  async function handleStockMovement() {
-    if (!movementProduct || movementSaving) return;
-
-    const quantity = Number(movementQty);
-
-    if (Number.isNaN(quantity) || quantity <= 0) {
-      showToast("Antall må være høyere enn 0", "error");
-      return;
-    }
-
-    setMovementSaving(true);
-
-    try {
-      const res = await fetch("/api/inventory/stock-movement", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          productId: movementProduct.id,
-          quantity,
-          reason: movementReason,
-          note: movementNote.trim() || null,
-        }),
-      });
-
-      const result = await res.json();
-
-      if (!res.ok) {
-        throw new Error(result?.error || "Kunne ikke registrere lagerhendelse");
-      }
-
-      setMovementProduct(null);
-      setMovementQty("1");
-      setMovementReason("manual_sale");
-      setMovementNote("");
-
-      showToast("Lagerhendelse registrert");
-
-      await loadData();
-    } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Kunne ikke registrere lagerhendelse";
-
-      showToast(message, "error");
-    } finally {
-      setMovementSaving(false);
-    }
-  }
 
   return {
     handleShopifySync,
     handleSave,
-    handleStockMovement,
   };
 }

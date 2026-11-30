@@ -44,12 +44,11 @@ test("Labs keeps its existing tools and disabled-state behavior", () => {
   assert.match(labs, /Kommer senere/);
 });
 
-test("the legacy Arne office route permanently redirects to /arne", () => {
+test("legacy Arne route respects the disabled assistant gate before its historical redirect", () => {
   const legacyRoute = readProjectFile("app/borre/pro/page.tsx");
 
-  assert.match(
-    legacyRoute,
-    /import \{ permanentRedirect \} from "next\/navigation"/,
-  );
+  assert.match(legacyRoute, /if \(!AI_ASSISTANTS_ENABLED\) redirect\("\/lager"\)/);
+  assert.ok(legacyRoute.indexOf('redirect("/lager")') < legacyRoute.indexOf('permanentRedirect("/arne")'));
+  assert.match(readProjectFile("lib/intelligence/assistant-availability.ts"), /AI_ASSISTANTS_ENABLED(?:\s*:\s*boolean)?\s*=\s*false/);
   assert.match(legacyRoute, /permanentRedirect\("\/arne"\)/);
 });

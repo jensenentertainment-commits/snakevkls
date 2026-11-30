@@ -31,8 +31,8 @@ export default function PlacementDisplay({ meta }: { meta: ProductMeta }) {
   }
 
   return (
-    <span className="inline-flex items-center rounded-xl border border-[#b45454]/20 bg-[#b45454]/8 px-2.5 py-1 text-[11px] font-semibold tracking-[0.02em] text-[#9f3f3f]">
-      Mangler plassering
+    <span className="inline-flex items-center rounded-xl border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-[11px] font-semibold tracking-[0.02em] text-neutral-500">
+      Ingen registrert plassering
     </span>
   );
 }

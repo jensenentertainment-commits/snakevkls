@@ -1,8 +1,9 @@
 import ProductIdentity from "./ProductIdentity";
 import PlacementDisplay from "./PlacementDisplay";
+import QuantityDiff from "./QuantityDiff";
 import Status from "./Status";
 
-type PlacementStatus = "location" | "zone" | "missing";
+type PlacementStatus = "location" | "zone" | "missing" | "empty";
 
 type ProductMeta = {
   quantity: number;
@@ -19,7 +20,8 @@ type Product = {
   product_name: string;
   variant_name: string | null;
   image_url: string | null;
-  shopify_quantity: number;
+  shopify_quantity: number | null;
+  shopify_inventory_observed_at?: string | null;
 };
 
 export default function MobileProductCard({
@@ -67,15 +69,7 @@ export default function MobileProductCard({
       <div className="flex items-center justify-between border-t border-neutral-200 pt-3">
         <span className="text-sm font-medium text-neutral-500">Antall</span>
 
-        <div className="text-right">
-          <p className="text-base font-semibold text-neutral-950">
-            {meta.quantity}
-          </p>
-
-          <p className="text-xs text-neutral-400">
-            Shopify: {product.shopify_quantity ?? 0}
-          </p>
-        </div>
+        <div className="text-right"><QuantityDiff product={product} meta={meta} /></div>
       </div>
     </div>
 

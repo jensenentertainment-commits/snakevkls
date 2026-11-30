@@ -1,10 +1,16 @@
 "use client";
 
+import Image from "next/image";
+
 import { placementRequest, type PlacementAction } from "@/lib/inventory/placement";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import ActivityItemCard from "../../components/activity/ActivityItemCard";
+import RoleGate from "../../components/auth/RoleGate";
+import QuantityDiff from "../../components/products/QuantityDiff";
+import { getMeta } from "../../components/products/utils";
+import type { ProductRow } from "../../components/products/types";
+import ActivityItemCard, { type ActivityItem } from "../../components/activity/ActivityItemCard";
 import { LagerHero } from "../../components/lager/LagerHero";
 import EditPlacementModal from "../../components/products/EditPlacementModal";
 import StockMovementModal from "../../components/products/StockMovementModal";
@@ -13,10 +19,14 @@ import type {
   ZoneOption,
 } from "../../components/products/types";
 
-export default function ProductPage() {
+function ProductPageContent() {
  
-  const [product, setProduct] = useState<any>(null);
-  const [activity, setActivity] = useState<any[]>([]);
+  const [product, setProduct] = useState<ProductRow|null>(null);
+  const [activity, setActivity] = useState<ActivityItem[]>([]);
+  const [loadError,setLoadError]=useState<string|null>(null);
+  const [activityError,setActivityError]=useState(false);
+  const [inventoryId,setInventoryId]=useState('');
+  const sequence=useRef(0);
   const [loading, setLoading] = useState(true);
   const params = useParams();
 const id = Array.isArray(params.id) ? params.id[0] : params.id;
@@ -35,32 +45,13 @@ const [movementNote, setMovementNote] = useState("");
 
 const [saveSaving, setSaveSaving] = useState(false);
 const [placementError, setPlacementError] = useState<string | null>(null);
-const [movementSaving, setMovementSaving] = useState(false);
 
 
 
- useEffect(() => {
-  if (!id) return;
-  load();
-}, [id]);
 
-useEffect(() => {
-  async function loadOptions() {
-    const [{ data: zoneData }, { data: locationData }] = await Promise.all([
-      supabase.from("zones").select("id, code, name").order("code"),
-      supabase
-        .from("locations")
-        .select("id, code, zone_id, location_purpose")
-        .eq("active", true)
-        .order("code"),
-    ]);
 
-    setZones(zoneData ?? []);
-    setLocations(locationData ?? []);
-  }
 
-  loadOptions();
-}, []);
+
 
 
 
@@ -79,93 +70,30 @@ async function handleSavePlacement(action: PlacementAction) {
  finally { setSaveSaving(false); }
 }
 
-async function handleSaveMovement() {
-  if (!inv?.id) return;
-
-  const qty = Number(movementQty);
-
-  if (!qty || qty <= 0) return;
-
-  setMovementSaving(true);
-
-  const response = await fetch("/api/inventory/stock-movement", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      productId: product.id,
-      quantity: qty,
-      reason: movementReason,
-      note: movementNote || null,
-    }),
-  });
-
-  if (!response.ok) {
-    console.error(await response.json());
-    setMovementSaving(false);
-    return;
-  }
-
-  setMovementSaving(false);
-  setShowMovementModal(false);
-  setMovementQty("");
-  setMovementReason("manual_sale");
-  setMovementNote("");
-
-  window.location.reload();
-}
-
-  async function load() {
+  const load = useCallback(async () => {
+    if (!id) return;
     setLoading(true);
 
-    const { data } = await supabase
-      .from("products")
-      .select(`
-        id,
-        product_name,
-        variant_name,
-        sku,
-        image_url,
-        shopify_quantity,
-        inventory (
-          location_id,
-          updated_at,
-          id,
-          quantity,
-          zone_id,
-          zones (
-            code,
-            name
-          ),
-          locations (
-  id,
-  code,
-  zone_id
-)
-        )
-      `)
-      .eq("id", id)
-      .single();
-
-    setProduct(data);
-   const loadedInv = data?.inventory?.[0] as
-  | {
-      zone_id: string | null;
-      quantity: number;
-      locations: {
-        id: string;
-      } | null;
-    }
-  | undefined;
-
-setNewLocation(loadedInv?.locations?.id ?? "");
-setNewQuantity(String(loadedInv?.quantity ?? 0));
+    const current=++sequence.current;setLoadError(null);
+    try {
+      const response=await fetch('/api/products?'+new URLSearchParams({id:String(id)}),{cache:'no-store'});
+      const data=await response.json();if(!response.ok)throw Error(data.error||'Kunne ikke hente produkt');
+      if(current!==sequence.current)return;
+      const loaded=data.products[0] as ProductRow|undefined;
+      setProduct(loaded??null);setZones(data.zones);setLocations(data.locations);
+      const row=loaded?.inventory.length===1?loaded.inventory[0]:undefined;
+      setInventoryId(row?.id??'');setNewLocation(row?.locations?.id??'');setNewQuantity(String(row?.quantity??0));
+    } catch(error){if(current===sequence.current){setLoadError(error instanceof Error?error.message:'Kunne ikke hente produkt');setLoading(false);}return;}
 
    const productId = Array.isArray(id) ? id[0] : id;
 
-const { data: activityData } = await supabase
+try {
+const { data: activityData, error: activityLoadError } = await supabase
   .from("activity_log")
   .select(`
     id,
+    entity_type,
+    entity_id,
     action,
     title,
     description,
@@ -174,14 +102,25 @@ const { data: activityData } = await supabase
     actor_name,
     created_at
   `)
-  .eq("metadata->>product_id", productId)
+  .or(`metadata->>product_id.eq.${productId},metadata->>productId.eq.${productId}`)
   .order("created_at", { ascending: false })
   .limit(30);
 
-    setActivity(activityData ?? []);
-    setLoading(false);
-  }
+    if(current!==sequence.current)return;
+    setActivityError(!!activityLoadError);setActivity(activityData ?? []);
+    } catch { if(current===sequence.current){setActivityError(true);setActivity([]);} }
+    finally { if(current===sequence.current)setLoading(false); }
+  }, [id]);
+  useEffect(() => {
+    // External request lifecycle; loading belongs to the fetch, not derived display state.
+    void load();
+    const invalidate = () => { sequence.current++; };
+    return invalidate;
+  }, [load]);
 
+  const inv=product?.inventory.find(i=>i.id===inventoryId);
+  function selectInventory(id:string){const row=product?.inventory.find(i=>i.id===id);setInventoryId(id);setNewLocation(row?.locations?.id??"");setNewQuantity(String(row?.quantity??0));}
+  if(loadError)return <div role="alert" className="p-6">{loadError} <button className="underline" onClick={()=>void load()}>Prøv igjen</button></div>;
   if (loading) {
     return (
       <div className="rounded-snake-card bg-snake-surface p-8 text-snake-text-muted">
@@ -198,10 +137,10 @@ const { data: activityData } = await supabase
     );
   }
 
-  const inv = product.inventory?.[0];
-  const lagerQty = inv?.quantity ?? 0;
-  const shopifyQty = product.shopify_quantity ?? 0;
-  const diff = shopifyQty - lagerQty;
+  const meta=getMeta(product);
+  const lagerQty=meta.quantity;
+  const shopifyQty=product.shopify_quantity;
+  const diff=shopifyQty===null?null:shopifyQty-lagerQty;
  
 
 
@@ -227,7 +166,7 @@ const { data: activityData } = await supabase
     product.image_url ? (
       <div className="flex justify-end">
         <div className="h-32 w-32 overflow-hidden rounded-snake-card border border-snake-border-on-dark-default bg-snake-app-elevated shadow-2xl">
-          <img
+          <Image unoptimized width={128} height={128}
             src={product.image_url}
             alt={product.product_name}
             className="h-full w-full object-cover"
@@ -239,18 +178,18 @@ const { data: activityData } = await supabase
 />
 
           <div className="grid gap-5 border-t border-snake-border-default bg-snake-surface px-5 py-6 sm:px-8 lg:grid-cols-5">
-            <InfoCard label="SKU" value={product.sku || "Mangler SKU"} />
+            <InfoCard label="SKU" value={product.sku || "Uten SKU"} />
             <InfoCard label="Lager" value={lagerQty} />
-            <InfoCard label="Shopify" value={shopifyQty} />
+            <InfoCard label="Shopify" value={shopifyQty??"Ukjent"} />
             <InfoCard
               label="Diff"
-              value={diff === 0 ? "OK" : `${diff > 0 ? "+" : ""}${diff}`}
-              tone={diff === 0 ? "ok" : "warn"}
+              value={diff===null?"Ukjent":`${diff > 0 ? "+" : ""}${diff}`}
+              tone="neutral"
             />
             <InfoCard
               label="Lokasjon"
-              value={inv?.locations?.code ?? "Ingen lokasjon"}
-              tone={inv?.locations?.code ? "ok" : "warn"}
+              value={meta.locationCode??"Ingen lokasjon"}
+              tone="neutral"
             />
           </div>
 <div className="border-t border-snake-border-default bg-snake-surface px-5 py-5 sm:px-8">
@@ -289,21 +228,8 @@ const { data: activityData } = await supabase
               </h2>
 
               <div className="mt-4 space-y-3 text-sm">
-                <div className="flex justify-between rounded-snake-action bg-snake-surface-subtle px-4 py-3">
-                  <span className="text-snake-text-muted">Sone</span>
-                  <span className="font-semibold">
-                    {inv?.zones
-                      ? `${inv.zones.code} — ${inv.zones.name}`
-                      : "Ingen sone"}
-                  </span>
-                </div>
-
-                <div className="flex justify-between rounded-snake-action bg-snake-surface-subtle px-4 py-3">
-                  <span className="text-snake-text-muted">Lokasjon</span>
-                  <span className="font-semibold">
-                    {inv?.locations?.code ?? "Ikke detaljplassert"}
-                  </span>
-                </div>
+                {product.inventory.length===0?<p>Ingen registrerte lagerposter.</p>:product.inventory.map(row=><div key={row.id} className="rounded-snake-action bg-snake-surface-subtle p-3"><strong>{row.locations?.code??'Uten konkret lokasjon'}</strong> · {row.quantity} enheter<br/><span>{(row.locations?.zones??row.zones)?.name??'Uten sone'}</span></div>)}
+                <QuantityDiff product={product} meta={meta}/>
               </div>
             </section>
 
@@ -314,7 +240,7 @@ const { data: activityData } = await supabase
                 Siste aktivitet
               </h2>
 
-              {activity.length === 0 ? (
+              {activityError?<p role="alert" className="mt-4">Kunne ikke hente aktivitet. <button onClick={()=>void load()}>Prøv igjen</button></p>:activity.length === 0 ? (
                 <p className="mt-4 text-sm text-snake-text-muted">
                   Ingen aktivitet registrert på dette produktet.
                 </p>
@@ -336,6 +262,8 @@ const { data: activityData } = await supabase
   <EditPlacementModal
  error={placementError}
     editing={product}
+    inventoryId={inventoryId}
+    onInventoryChange={selectInventory}
     locations={locations}
     zones={zones}
     newLocation={newLocation}
@@ -357,9 +285,9 @@ const { data: activityData } = await supabase
     setMovementReason={setMovementReason}
     movementNote={movementNote}
     setMovementNote={setMovementNote}
-    movementSaving={movementSaving}
+    movementSaving={false}
     onClose={() => setShowMovementModal(false)}
-    onSave={handleSaveMovement}
+    onComplete={async()=>{setShowMovementModal(false);await load();}}
   />
 )}
     </>
@@ -391,3 +319,5 @@ function InfoCard({
     </div>
   );
 }
+
+export default function ProductPage(){return <RoleGate allowedRoles={["admin","user","warehouse"]} withinAppShell><ProductPageContent/></RoleGate>;}

@@ -24,6 +24,8 @@ type Props = {
   onClose: () => void;
   onSave: (action: PlacementAction) => void;
   error?: string | null;
+  inventoryId: string;
+  onInventoryChange: (id:string)=>void;
 };
 
 export default function EditPlacementModal({
@@ -38,9 +40,11 @@ export default function EditPlacementModal({
   onClose,
   onSave,
   error,
+  inventoryId, onInventoryChange,
 }: Props) {
   const [changeQuantity, setChangeQuantity] = useState(false);
-  const existing = editing.inventory?.[0];
+  const existing = editing.inventory.find(i=>i.id===inventoryId);
+  const needsSelection=editing.inventory.length>0&&!existing;
   const action: PlacementAction = !existing ? "register" : changeQuantity ? "quantity" : "place";
   return (
   <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4">
@@ -60,6 +64,7 @@ export default function EditPlacementModal({
       </div>
 
       <div className="px-6 py-5">
+        {editing.inventory.length>0&&<label className="mb-4 block text-sm">Lagerpost som skal endres<select aria-label="Lagerpost som skal endres" className="mt-2 w-full rounded-xl border p-3" value={inventoryId} disabled={saveSaving} onChange={e=>{onInventoryChange(e.target.value);setChangeQuantity(false);}}><option value="">Velg lagerpost</option>{editing.inventory.map(i=><option key={i.id} value={i.id}>{i.locations?.code??"Uten lokasjon"} · {i.quantity} enheter · {i.id.slice(0,8)}</option>)}</select></label>}
         <label htmlFor="placement-location" className="block text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500">
           Lokasjon
         </label>
@@ -98,7 +103,7 @@ export default function EditPlacementModal({
 
         <button
           onClick={() => onSave(action)}
-          disabled={saveSaving || !locations.some((location) => location.id === newLocation && location.zone_id)}
+          disabled={saveSaving || needsSelection || !locations.some((location) => location.id === newLocation && location.zone_id)}
           className="rounded-2xl bg-[#055a7d] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#044c6a] disabled:cursor-not-allowed disabled:opacity-45"
         >
           {saveSaving ? "Lagrer..." : "Lagre"}

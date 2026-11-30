@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { LagerDropdown } from "../components/lager/LagerDropdown";
 import { LagerToolbar } from "../components/lager/LagerToolbar";
@@ -21,17 +21,23 @@ import type {
   LocationOption,
 } from "../components/products/types";
 import { getMeta } from "../components/products/utils";
-import { useProductsFiltering } from "../components/products/useProductsFiltering";
 import EditPlacementModal from "../components/products/EditPlacementModal";
 import StockMovementModal from "../components/products/StockMovementModal";
 import { useProductsActions } from "../components/products/useProductsActions";
 import RoleGate from "../components/auth/RoleGate";
 import type { Role } from "@/lib/auth/roles";
-import { Progress } from "../components/design-system";
 
 
 
 function ProductsPageContent() {
+  const [page,setPage]=useState(1);
+  const [matchedTotal,setMatchedTotal]=useState(0);
+  const [summary,setSummary]=useState({total:0,missing:0,diff:0});
+  const [collections,setCollections]=useState<{title:string;handle:string|null}[]>([]);
+  const [loadError,setLoadError]=useState<string|null>(null);
+  const [inventoryId,setInventoryId]=useState('');
+  const [locationFilter,setLocationFilter]=useState('all');
+  const requestSequence=useRef(0);
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [locations, setLocations] = useState<LocationOption[]>([]);
   const [zones, setZones] = useState<ZoneOption[]>([]);
@@ -45,7 +51,7 @@ function ProductsPageContent() {
   const [movementQty, setMovementQty] = useState("1");
   const [movementReason, setMovementReason] = useState("manual_sale");
   const [movementNote, setMovementNote] = useState("");
-  const [movementSaving, setMovementSaving] = useState(false);
+
   const [newLocation, setNewLocation] = useState("");
   const [newQuantity, setNewQuantity] = useState("0");
   const [saveSaving, setSaveSaving] = useState(false);
@@ -60,24 +66,16 @@ function ProductsPageContent() {
 const [role, setRole] = useState<Role | null>(null);
 
 useEffect(() => {
-  loadRole();
+  let active = true;
+  async function loadRole() {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+    const { data } = await supabase.from("profiles").select("role, active").eq("id", user.id).single();
+    if (active) setRole(data?.active ? (data.role as Role) : null);
+  }
+  void loadRole();
+  return () => { active = false; };
 }, []);
-
-async function loadRole() {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return;
-
-  const { data } = await supabase
-    .from("profiles")
-    .select("role, active")
-    .eq("id", user.id)
-    .single();
-
-  setRole(data?.active ? (data.role as Role) : null);
-}
 
 const canWrite =
   role === "admin" ||
@@ -86,35 +84,12 @@ const canWrite =
 
 
 
-  const [statusFilter, setStatusFilter] = useState<
-    "all" | "missing" | "zone" | "location" | "diff"
-  >("all");
+  const statusParam = searchParams.get("status");
+  const statusFilter = statusParam && ['missing','zone','location','diff'].includes(statusParam) ? statusParam as 'missing'|'zone'|'location'|'diff' : 'all';
 
   const [zoneFilter, setZoneFilter] = useState("all");
   const [collectionFilter, setCollectionFilter] = useState("all");
-  useEffect(() => {
-    loadData();
-  }, []);
 
- const statusParam = searchParams.get("status");
-
-useEffect(() => {
-  const status = statusParam
-
-  if (
-    status === "missing" ||
-    status === "zone" ||
-    status === "location" ||
-    status === "diff"
-  ) {
-    setStatusFilter(status);
-
-    // scroll ned til tabell etter load
-    setTimeout(() => {
-      tableRef.current?.scrollIntoView({ behavior: "smooth" });
-    }, 120);
-  }
-}, [statusParam]);
 
 function showToast(message: string, tone: "success" | "error" = "success") {
   setToast({ message, tone });
@@ -125,110 +100,38 @@ function showToast(message: string, tone: "success" | "error" = "success") {
 
 
 
-  async function loadData() {
-    setLoading(true);
-
-    const [productsRes, locationsRes, zonesRes] = await Promise.all([
-      supabase
-        .from("products")
-        .select(`
-          id,
-          sku,
-          product_name,
-          variant_name,
-          image_url,
-          vendor,
-          product_type,
-          shopify_quantity,
-          product_collections (
-  id,
-  title,
-  handle
-),
-          inventory (
-          location_id,
-          updated_at,
-            id,
-            quantity,
-            zone_id,
-            zones (
-              id,
-              code,
-              name
-            ),
-            locations (
-              id,
-              code,
-              zone_id,
-              zones (
-                id,
-                code,
-                name
-              )
-            )
-          )
-        `)
-        .eq("active", true)
-        .order("product_name", { ascending: true }),
-
-      supabase
-        .from("locations")
-        .select("id, code, zone_id, location_purpose")
-        .eq("active", true)
-        .order("code", { ascending: true }),
-
-      supabase
-        .from("zones")
-        .select("id, code, name")
-        .eq("active", true)
-        .order("code", { ascending: true }),
-    ]);
-
-    if (productsRes.error) console.error(productsRes.error);
-    if (locationsRes.error) console.error(locationsRes.error);
-    if (zonesRes.error) console.error(zonesRes.error);
-
-    setProducts((productsRes.data as unknown as ProductRow[]) ?? []);
-    
-    setLocations((locationsRes.data as LocationOption[]) ?? []);
-    setZones((zonesRes.data as ZoneOption[]) ?? []);
-    setLoading(false);
-  }
+  const loadData=useCallback(async()=>{
+    const sequence=++requestSequence.current;setLoading(true);setLoadError(null);
+    try {
+      const params=new URLSearchParams({q:query,status:statusFilter,zone:zoneFilter,location:locationFilter,collection:collectionFilter,sort:sortMode,page:String(page)});
+      const response=await fetch('/api/products?'+params,{cache:'no-store'});const data=await response.json();
+      if(!response.ok)throw Error(data.error||'Kunne ikke hente produkter');
+      if(sequence!==requestSequence.current)return;
+      setProducts(data.products);setLocations(data.locations);setZones(data.zones);setCollections(data.collections);setSummary(data.summary);setMatchedTotal(data.total);setPage(data.page);
+    } catch(error) {if(sequence===requestSequence.current){setLoadError(error instanceof Error?error.message:'Kunne ikke hente produkter');setProducts([]);}}
+    finally {if(sequence===requestSequence.current)setLoading(false);}
+  },[query,statusFilter,zoneFilter,locationFilter,collectionFilter,sortMode,page]);
+  useEffect(() => {
+    // Fetch lifecycle: mark a new request loading and invalidate its result on cleanup.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadData();
+    const invalidate = () => { requestSequence.current++; };
+    return invalidate;
+  }, [loadData]);
+  function selectInventory(product:ProductRow,id:string){const row=product.inventory.find(i=>i.id===id);setInventoryId(id);setNewLocation(row?.locations?.id??'');setNewQuantity(String(row?.quantity??0));}
 
 function openModal(product: ProductRow) {
-  const inventory = product.inventory?.[0];
-
   setEditing(product);
-  setNewLocation(inventory?.locations?.id ?? "");
-  setNewQuantity(String(inventory?.quantity ?? 0));
+  selectInventory(product,product.inventory.length===1?product.inventory[0].id:"");
 }
 
-const { collections, filtered } = useProductsFiltering({
-  products,
-  query,
-  statusFilter,
-  zoneFilter,
-  collectionFilter,
-  sortMode,
-});
-
-const total = products.length;
-
-const missingCount = products.filter(
-  (product) => getMeta(product).status === "missing"
-).length;
-
-const diffCount = products.filter((product) => {
-  const meta = getMeta(product);
-  return (product.shopify_quantity ?? 0) - meta.quantity !== 0;
-}).length;
+const filtered=products;
+const total=summary.total,missingCount=summary.missing,diffCount=summary.diff;
 
 const {
   handleShopifySync,
   handleSave,
-  handleStockMovement,
 } = useProductsActions({
-  products,
 
 
   syncingShopify,
@@ -237,6 +140,7 @@ const {
 
 
   editing,
+  inventoryId,
   setEditing,
   newLocation,
   setNewLocation,
@@ -245,16 +149,6 @@ const {
   saveSaving,
   setSaveSaving,
 
-  movementProduct,
-  setMovementProduct,
-  movementQty,
-  setMovementQty,
-  movementReason,
-  setMovementReason,
-  movementNote,
-  setMovementNote,
-  movementSaving,
-  setMovementSaving,
 
   loadData,
   showToast,
@@ -269,7 +163,7 @@ const {
     title="Varesøk"
     description="Velg en konkret lagerlokasjon. Sonen bestemmes automatisk av lokasjonen."
     searchValue={query}
-    onSearchChange={setQuery}
+    onSearchChange={value=>{setPage(1);setQuery(value);}}
     searchPlaceholder="SKU, produktnavn, sone eller lokasjon"
   />
 
@@ -294,7 +188,7 @@ const {
           | "zone"
           | "location"
           | "diff";
-        setStatusFilter(key);
+        setPage(1);
         const url = new URL(window.location.href);
         url.searchParams.set("status", key);
         window.history.replaceState(null, "", url.toString());
@@ -330,7 +224,7 @@ const {
       <LagerDropdown
       variant="dark"
         value={collectionFilter}
-        onChange={setCollectionFilter}
+        onChange={v=>{setPage(1);setCollectionFilter(v);}}
         width="w-full sm:w-[240px]"
         options={[
           { value: "all", label: "Alle collections" },
@@ -341,10 +235,11 @@ const {
         ]}
       />
 
+      <LagerDropdown variant="dark" value={locationFilter} onChange={v=>{setPage(1);setLocationFilter(v);}} options={[{value:'all',label:'Alle lokasjoner'},...locations.map(l=>({value:l.id,label:l.code}))]} />
       <LagerDropdown
       variant="dark"
         value={zoneFilter}
-        onChange={setZoneFilter}
+        onChange={v=>{setPage(1);setZoneFilter(v);}}
         width="w-full sm:w-[200px]"
         options={[
           { value: "all", label: "Alle soner" },
@@ -357,81 +252,8 @@ const {
     </>
   }
 />
-{filtered.length > 0 && (
-  <div className="border-t border-snake-border-default bg-snake-surface-subtle px-5 py-4 sm:px-8">
-    {(() => {
-      const missing = products.filter(
-        (p) => getMeta(p).status === "missing"
-      ).length;
-
-      const diff = products.filter((p) => {
-        const meta = getMeta(p);
-        return (p.shopify_quantity ?? 0) - meta.quantity !== 0;
-      }).length;
-const total = products.length;
-const placed = products.filter(
-  (p) => getMeta(p).status !== "missing"
-).length;
-
-const percent = Math.round((placed / total) * 100);
-      if (missing > 0) {
-        return (
-  <div className="grid gap-4 rounded-snake-action border border-snake-brand/20 bg-snake-warning-surface p-4 shadow-snake-card lg:grid-cols-[1fr_280px_auto] lg:items-center">
-    <div>
-      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-snake-brand-strong">
-        Neste steg
-      </p>
-      <p className="mt-1 text-sm font-semibold text-snake-text-primary">
-        {missing} produkter mangler plassering
-      </p>
-    </div>
-
-    <Progress
-      label={`${percent}% ferdig · ${placed} av ${total} produkter plassert`}
-      max={total}
-      tone="warning"
-      value={placed}
-    />
-
-    <div className="flex flex-wrap gap-2 lg:justify-end">
-      <button
-        onClick={() => setStatusFilter("missing")}
-        className="rounded-snake-control border border-snake-primary/15 bg-snake-surface px-3 py-2 text-sm font-semibold text-snake-link"
-      >
-        Vis mangler
-      </button>
-
-
-    </div>
-  </div>
-);
-      }
-
-      if (diff > 0) {
-        return (
-          <div className="flex items-center justify-between rounded-snake-action bg-snake-brand-strong/10 px-4 py-3">
-            <span className="text-sm font-semibold text-snake-text-primary">
-              {diff} produkter har registrert beholdningsforskjell mellom Snake og Shopify
-            </span>
-
-            <button
-              onClick={() => setStatusFilter("diff")}
-              className="text-sm font-semibold text-snake-link underline"
-            >
-              Vis →
-            </button>
-          </div>
-        );
-      }
-
-      return (
-        <div className="rounded-snake-action bg-snake-success-surface px-4 py-3 text-sm font-semibold text-snake-success">
-          Lageret ser ryddig ut ✔
-        </div>
-      );
-    })()}
-  </div>
-)}
+{!loading&&!loadError&&<div className="px-5 py-3 text-sm text-snake-text-secondary">{total} aktive produkter · {missingCount} med positiv beholdning uten gyldig lokasjon · {diffCount} med registrert beholdningsforskjell (ikke bekreftede lagerfeil).</div>}
+{loadError&&<div role="alert" className="p-5 text-snake-danger">{loadError} <button className="underline" onClick={()=>void loadData()}>Prøv igjen</button></div>}
   <div
   ref={tableRef}
   className="border-t border-snake-border-default bg-snake-surface px-5 py-6 sm:px-8 sm:py-7"
@@ -448,15 +270,7 @@ const percent = Math.round((placed / total) * 100);
     </h2>
 
     <p className="mt-1 text-sm text-snake-text-secondary">
-      {loading
-        ? "Børre venter på produktdata."
-        : diffCount > 0 && missingCount > 0
-          ? `${diffCount} produkter har forskjell mellom registrert Snake-beholdning og lagret Shopify-beholdning. ${missingCount} produkter mangler plassering. Forskjellene er ikke bekreftede lagerfeil.`
-          : diffCount > 0
-            ? `${diffCount} produkter har forskjell mellom registrert Snake-beholdning og lagret Shopify-beholdning. Dette er ikke bekreftede lagerfeil.`
-            : missingCount > 0
-              ? `Børre ser ${missingCount} produkter uten plassering. De trenger et hjem.`
-              : "Børre finner ingen store produktproblemer akkurat nå."}
+      {loading?'Henter produkter …':loadError?'Produktdata er utilgjengelige.':'Samlet Snake-beholdning inkluderer alle registrerte lagerposter.'}
     </p>
   </div>
 
@@ -464,7 +278,7 @@ const percent = Math.round((placed / total) * 100);
     <p className="shrink-0 text-xs font-semibold uppercase tracking-[0.14em] text-snake-text-disabled sm:pt-1 sm:text-right">
       {loading
         ? "Henter produkter"
-        : `Viser ${filtered.length} av ${products.length}`}
+        : loadError ? "Henting feilet" : `Viser ${filtered.length} av ${matchedTotal} treff · ${total} aktive produkter totalt`}
     </p>
 
     {query && (
@@ -482,7 +296,7 @@ const percent = Math.round((placed / total) * 100);
                 {loading ? (
                   <Empty text="Laster produkter..." />
                 ) : filtered.length === 0 ? (
-                  <Empty text="Ingen treff." />
+                  <Empty text={loadError?"Kunne ikke hente produktlisten.":"Ingen treff."} />
                 ) : (
                   filtered.map((product) => (
                     <MobileProductCard
@@ -507,7 +321,7 @@ const percent = Math.round((placed / total) * 100);
                     <tr>
   <th className="px-5 py-4 font-semibold">
     <button
-      onClick={() => setSortMode((current) => (current === "az" ? "za" : "az"))}
+      onClick={() => {setPage(1);setSortMode((current) => (current === "az" ? "za" : "az"));}}
       className="inline-flex items-center gap-1 uppercase tracking-[0.14em] hover:text-snake-link"
     >
       Produkt {sortMode === "az" ? "A–Å" : "Å–A"}
@@ -537,7 +351,7 @@ const percent = Math.round((placed / total) * 100);
                         colSpan={5}
                           className="px-5 py-12 text-sm text-snake-text-muted"
                         >
-                          Ingen treff.
+                          {loadError?"Kunne ikke hente produktlisten.":"Ingen treff."}
                         </td>
                       </tr>
                     ) : (
@@ -630,6 +444,7 @@ const percent = Math.round((placed / total) * 100);
               </div>
             </div>
           </div>
+        {!loadError&&<nav aria-label="Produktsider" className="flex items-center justify-center gap-4 p-4"><button disabled={loading||page<=1} onClick={()=>setPage(p=>p-1)}>Forrige</button><span aria-live="polite">Side {page} av {Math.max(1,Math.ceil(matchedTotal/50))}</span><button disabled={loading||page*50>=matchedTotal} onClick={()=>setPage(p=>p+1)}>Neste</button></nav>}
         </section>
 
 
@@ -637,6 +452,8 @@ const percent = Math.round((placed / total) * 100);
       {canWrite && editing && (
   <EditPlacementModal
     editing={editing}
+    inventoryId={inventoryId}
+    onInventoryChange={id=>selectInventory(editing,id)}
     locations={locations}
     zones={zones}
     newLocation={newLocation}
@@ -662,12 +479,11 @@ const percent = Math.round((placed / total) * 100);
     setMovementReason={setMovementReason}
     movementNote={movementNote}
     setMovementNote={setMovementNote}
-    movementSaving={movementSaving}
+    movementSaving={false}
     onClose={() => {
-      if (movementSaving) return;
       setMovementProduct(null);
     }}
-    onSave={handleStockMovement}
+    onComplete={async()=>{setMovementProduct(null);await loadData();}}
   />
 )}
     </>

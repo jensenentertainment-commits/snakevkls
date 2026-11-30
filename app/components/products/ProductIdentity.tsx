@@ -1,3 +1,5 @@
+import Image from "next/image";
+
 type ProductIdentityProduct = {
   product_name: string;
   variant_name: string | null;
@@ -13,7 +15,7 @@ export default function ProductIdentity({
     <div className="flex h-[64px] items-center gap-4 overflow-hidden">
       <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-50 shadow-sm">
         {product.image_url ? (
-          <img
+          <Image unoptimized width={56} height={56}
             src={product.image_url}
             alt={product.product_name}
             className="h-full w-full object-cover transition duration-500"

@@ -1,4 +1,4 @@
-type PlacementStatus = "location" | "zone" | "missing";
+type PlacementStatus = "location" | "zone" | "missing" | "empty";
 
 function StatusPill({
   text,
@@ -27,6 +27,7 @@ export default function Status({
 }: {
   status: PlacementStatus;
 }) {
+  if (status === "empty") return <span className="text-xs text-neutral-500">Ingen positiv beholdning</span>;
   if (status === "missing") {
     return <StatusPill text="Mangler" tone="danger" />;
   }

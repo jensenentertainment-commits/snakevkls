@@ -1,7 +1,7 @@
 export type PlacementStatus =
   | "location"
   | "zone"
-  | "missing";
+  | "missing" | "empty";
 
 export type ProductMeta = {
   quantity: number;
@@ -14,24 +14,28 @@ export type ProductMeta = {
 
 export type ProductCollection = {
   id: string;
+  active?: boolean;
   title: string;
   handle: string | null;
 };
 
 export type ProductRow = {
   id: string;
+  active?: boolean;
   sku: string | null;
   product_name: string;
   variant_name: string | null;
   image_url: string | null;
   vendor: string | null;
   product_type: string | null;
-  shopify_quantity: number;
+  shopify_quantity: number | null;
+  shopify_inventory_observed_at?: string | null;
 
   product_collections: ProductCollection[];
 
   inventory: {
     id: string;
+    active?: boolean;
     location_id?: string | null;
     updated_at?: string;
     quantity: number;
@@ -39,17 +43,20 @@ export type ProductRow = {
 
     zones: {
       id: string;
+      active?: boolean;
       code: string;
       name: string;
     } | null;
 
     locations: {
       id: string;
+      active?: boolean;
       code: string;
       zone_id: string | null;
 
       zones: {
         id: string;
+        active?: boolean;
         code: string;
         name: string;
       } | null;
@@ -59,12 +66,14 @@ export type ProductRow = {
 
 export type ZoneOption = {
   id: string;
+  active?: boolean;
   code: string;
   name: string;
 };
 
 export type LocationOption = {
   id: string;
+  active?: boolean;
   code: string;
   zone_id: string | null;
   location_purpose?: string | null;

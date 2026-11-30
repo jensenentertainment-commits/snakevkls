@@ -73,7 +73,7 @@ test('modal only calls save explicitly and rejects missing eligible UUID', () =>
     react: { useState: value => [value, () => {}] },
   });
   let saves = 0;
-  const render = newLocation => nodes(Modal({ editing: { sku: 'synthetic' }, locations, zones: [],
+  const render = newLocation => nodes(Modal({ editing: { sku: 'synthetic',inventory:[] }, inventoryId:'',onInventoryChange(){},locations, zones: [],
     newLocation, newQuantity: '0', saveSaving: false, onSave: () => saves++, onClose() {} }));
   for (const value of ['', 'unknown', 'invalid']) assert.equal(render(value).find(n => n.type === 'button' && n.props.children === 'Lagre').props.disabled, true);
   const valid = render(locations[0].id);

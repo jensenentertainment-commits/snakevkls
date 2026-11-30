@@ -154,7 +154,7 @@ test("navigation accessibility and clock contracts are explicit", () => {
   assert.doesNotMatch(clock, /aria-live/);
 });
 
-test("UI Refresh foundation wraps routes without page-level layout imports", () => {
+test("AppRouteShell owns global navigation; pages may reuse content layouts", () => {
   const pageSources = collectFiles(join(root, "app"))
     .filter((file) => file.endsWith("page.tsx"))
     .map((file) => readFileSync(file, "utf8"))
@@ -165,7 +165,10 @@ test("UI Refresh foundation wraps routes without page-level layout imports", () 
     "utf8",
   );
 
-  assert.doesNotMatch(pageSources, /components\/layout/);
+  assert.doesNotMatch(pageSources, /import\s.*(?:AppShell|AppRouteShell).*from/);
+  // ConversationLayout is content, not a second global shell.
+  const conversation = readFileSync(join(root, "app/components/layout/ConversationLayout.tsx"), "utf8");
+  assert.doesNotMatch(conversation, /SnakeNav|AppShell|AppRouteShell/);
   assert.match(rootLayout, /<AppRouteShell>/);
   assert.match(routeShell, /APP_ROUTE_SHELLS/);
   assert.ok(!layoutFiles.includes("SnakeNav.tsx" as never));

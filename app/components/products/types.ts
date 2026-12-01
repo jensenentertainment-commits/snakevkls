@@ -31,6 +31,15 @@ export type ProductRow = {
   shopify_quantity: number | null;
   shopify_inventory_observed_at?: string | null;
 
+  barcode_values?: string[];
+  barcode_coverage?: 'legacy' | 'complete' | null;
+  product_tags_observed?: boolean;
+  preferred_barcode?: string | null;
+  barcode_duplicate?: boolean;
+  barcode_problem?: boolean;
+  product_tags?: string[];
+  shopify_price_minor?: number | null;
+  shopify_price_currency?: string | null;
   product_collections: ProductCollection[];
 
   inventory: {

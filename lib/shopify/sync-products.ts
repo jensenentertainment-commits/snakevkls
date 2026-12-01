@@ -168,6 +168,7 @@ export async function syncShopifyProducts(options: SyncOptions = {}) {
       const config = await getConnectionConfig();
       return fetchShopifyCatalogPage({
         cursor,
+        apiVersion,
         locationId: config.inventoryLocationId,
         request: createCatalogRequest({
           shop,
@@ -181,7 +182,7 @@ export async function syncShopifyProducts(options: SyncOptions = {}) {
     async applyPage({ runId, leaseToken, expectedCursor, expectedPagesProcessed, page }) {
       const payload = prepareShopifyPersistencePage(page.variants);
       const { data, error } = await supabaseAdmin.rpc(
-        "apply_shopify_sync_page_v2",
+        "apply_shopify_catalog_metadata_page_v1",
         {
           requested_run_id: runId,
           requested_lease_token: leaseToken,

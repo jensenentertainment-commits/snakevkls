@@ -1,0 +1,36 @@
+# Pakke 3A og 3B – produksjonsklargjøring
+
+## Kontroll av migrasjonen
+
+- Migrasjonen er additiv. Den legger til metadata, to GIN-indekser og nye RPC-er. Eksisterende produkt-UUID, Shopify Variant-ID, lagerplasser, lagerantall og lagerbevegelser ble sammenlignet rad for rad i oppgraderingstesten. Den gamle produkt-RPC-en fungerte etter migrasjonen. Katalogskrivingen bruker eksisterende Pakke 2-sjekkpunkter og deaktiveringssperrer. Metadata og sjekkpunkt lagres i samme transaksjon.
+- Produktlesing og etikettpreferanse bruker eksisterende rollevalidering. Nye offentlige RPC-er er kjørbare bare med serverens `service_role`. Direkte klientskriving er sperret. De private 3C-funksjonene mangler API-rute, har ingen rettigheter for klientrollene eller `service_role`, og avviser også kall fra eier utenfor den navngitte syntetiske testdatabasen. Preferanse-RPC-en godtar bare en eksisterende, gjengivbar kode på den valgte varianten.
+- Alle 41 migrasjonsfiler ble dekodet strengt som UTF-8. Bare den nye Pakke 3-migrasjonen inneholder en eksplisitt `SET client_encoding = 'UTF8'`. De 40 historiske filene beholdes med eksisterende innhold og migrasjonshistorikk. Ved kjøring av **enhver** migrasjon settes `PGCLIENTENCODING=UTF8` før klientoppstart. Bekreft `SHOW client_encoding` i samme forbindelse og bruk det godkjente migrasjonsverktøyet som registrerer samme migrasjons-ID i ledgeren. Ved psql-basert utrulling kreves en godkjent transaksjonell wrapper med `ON_ERROR_STOP` og `psql -1` som også registrerer migrasjonen; lokal test brukte transaksjonell psql uten produksjonsledger.
+- Full driftsstans er normalt ikke nødvendig. `ALTER TABLE` tar en eksklusiv lås på `products` som beholdes gjennom begge GIN-byggene i samme transaksjon. Berørte lesinger og skrivinger kan derfor vente. Tre sekunders `lock_timeout` begrenser ventetiden for å få låsen, mens indeksbygging etter at låsen er tatt kan vare lenger. Mål på en produksjonslik kopi og avtal et kort vindu med lav trafikk. Dersom målt låsetid overstiger avtalt toleranse, skill ut indeksbyggingen til en egen godkjent operasjon med `CREATE INDEX CONCURRENTLY` utenfor migrasjonstransaksjonen før produksjonskjøring.
+
+## Lesetest og datadekning
+
+Den avgrensede testen 1. desember 2026 verifiserte butikkidentiteten, faktisk responsversjon 2026-10 og `ProductVariantBarcodeConnection`. To katalogsider inneholdt 40 varianter, 10 strekkodeverdier og tagger på 40 varianter. Utvalget inneholdt ingen varianter med flere koder eller strekkoder med ledende nuller. Disse tilfellene er verifisert med syntetiske data.
+
+En variant uten komplett 2026-10-observasjon får status ukjent dersom Snake mangler en observert kode. 2026-04 kan vise en observert primærkode med ukjent full liste. Tagger er ukjent inntil en faktisk taggliste er lest. En eksplisitt tom liste registreres som bekreftet tom. Tidligere observerte råkoder beholdes ved senere Shopify-endringer.
+
+## Kollisjonskontroll mot hele Shopify-registeret
+
+Før noen senere aktivering av 3C, bygg en separat lesebasert oversikt fra Admin GraphQL 2026-10. Hent produkter eksplisitt i hver status, `ACTIVE`, `ARCHIVED`, `DRAFT` og `UNLISTED`. Følg alle produkt- og variantmarkører, les hele `barcodes`-listen for hver variant, behold råverdiene og dedupliser på Shopify Variant-ID. Avstem dekning per status. En manglende status, ufullstendig side eller ukjent API-versjon skal stoppe kontrollen. Bruk ID-intervaller ved behov for å holde hver paginerte spørring innenfor API-grensene. En eventuell asynkron bulklesing må først verifiseres mot Shopifys begrensninger for forbindelser og godkjennes separat. [Produktstatuser](https://shopify.dev/docs/api/admin-graphql/2026-04/enums/ProductStatus) · [Paginering](https://shopify.dev/docs/api/usage/pagination-graphql) · [Bulklesing](https://shopify.dev/docs/apps/build/apis/graphql-admin/bulk-operations/queries)
+
+Sammenlign kandidater eksakt mot både oversikten og Snakes reservasjonslogg. Valider et ferskt, avgrenset Shopify-oppslag før en fremtidig skriveoperasjon. Lesekontroll alene kan ikke reservere et nummer på tvers av Shopify og Snake. Den senere aktiveringsplanen må håndtere samtidige endringer og avstemme usikre svar før en kode tas i bruk.
+
+## Fysisk testprosedyre
+
+1. Bruk syntetiske etiketter med en numerisk kode med ledende nuller, en alfanumerisk kode med skilletegn, en lang kode, en kode med delt treff og en kode med tegn som Code 128-visningen ikke støtter. Velg minst to varianter med ulikt kopiantall. Bekreft at problemkoden kan leses som rådata, men ikke brukes til utskrift i dette formatet. Prøv en for smal etikett og bekreft at utskrift sperres til dimensjonen er stor nok.
+2. **Brother QL-1100.** Velg installert rull i driveren og tilsvarende mål i Snake. Skriv ut i 100 % skala med topp- og bunntekst av. Kontroller antall, kutt, lesbar tekst og at minst 3,39 mm frisone er bevart på hver side av strekkoden.
+3. **A4.** Velg A4 og forhåndsvisningens retning. Skriv ut to ark i 100 % skala, med tilpasning og nettleserens topp- og bunntekst av. Kontroller mål, siste rad, sideskift og kopiantall. Gjenta med én eksisterende lokasjonsetikett og skann QR-koden.
+4. **Håndskanner.** Sett skanneren i tastaturmodus med Enter-suffiks og riktig tastaturoppsett. Skann hver gyldige prøve tre ganger fra normal arbeidsavstand på begge utskriftsmedier. Sammenlign eksakt verdi, inkludert ledende nuller og skilletegn. Bekreft at delt kode viser alle treff uten automatisk valg. Loggfør skriver, driver, medium, mål, skannermodell og resultat. Godkjenn fysisk bruk når alle gyldige prøver leses eksakt på begge medier.
+
+## Utrullingsrekkefølge etter godkjenning
+
+1. Avklar låsevindu med målt varighet, og ta en lesebasert referanse av katalogidentiteter, lager og historikk. Avslutt eller avklar en eventuell pågående katalogkjøring gjennom Pakke 2-kontrollene før versjonsskiftet. Hold Cron, AI-assistentene og permanent hostname-sperre uendret.
+2. Kjør den additive migrasjonen transaksjonelt med eksplisitt UTF-8 og verifiser ledger, rettigheter, v1-RPC og de berørte tabellene. Avbryt og planlegg nytt vindu hvis låsetidsgrensen nås.
+3. Rull ut applikasjonen og sett kun `SHOPIFY_CATALOG_API_VERSION=2026-10`. Bruk den gjennomførte lesetesten som versjonskontroll og gjenta røykprøven i målmiljøet. Kontroller at varianter uten observasjon vises som ukjent.
+4. Start **Start full katalogsynkronisering** fra produktområdet som administrator. Kontroller ny kjørings-ID, første sjekkpunkt fra start og at faktisk Shopify-versjon er 2026-10. Overvåk til siste side og fullført status. Ved avbrudd gjenopptas samme 2026-10-kjøring fra lagret sjekkpunkt. Følg opp eventuelle blokkerte deaktiveringer gjennom eksisterende Pakke 2-prosedyre.
+5. Avstem behandlet antall aktive Shopify-varianter og observerte strekkode- og taggdata mot den lesebaserte referansen. Kontroller utvalgte eksisterende UUID-er, lager og historikk, og forklar eventuelle gjenværende ukjente varianter som ligger utenfor den ordinære aktive synken. Godkjenn den fysiske testen før ordinær etikettbruk.
+6. Ved feil, stans videre manuell synkronisering. Ved behov rull applikasjonen tilbake og behold den additive migrasjonen og allerede observerte råkoder. Avklar uferdig kjøring før eventuell overgang tilbake til 2026-04. Behold 3C sperret.

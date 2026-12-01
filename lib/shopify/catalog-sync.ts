@@ -80,6 +80,14 @@ export const SHOPIFY_CATALOG_QUERY = `
   }
 `;
 
+export function catalogQuery(version: string) {
+  const field = version === "2026-10"
+    ? "barcodes(first: 20) { nodes { value } pageInfo { hasNextPage } }"
+    : "barcode";
+  return SHOPIFY_CATALOG_QUERY.replace("          sku", "          " + field + "\n          sku")
+    .replace("            vendor", "            tags\n            vendor");
+}
+
 export type ShopifyCollectionNode = {
   id: string;
   title: string;
@@ -112,6 +120,8 @@ export type ShopifyProductContentPayload = {
 
 export type ShopifyVariantNode = {
   id: string;
+  barcode?: string | null;
+  barcodes?: { nodes: { value: string }[]; pageInfo: { hasNextPage: boolean } };
   sku: string | null;
   title: string;
   price: string;
@@ -142,10 +152,14 @@ export type ShopifyVariantNode = {
     } | null;
     featuredImage: { url: string } | null;
     collections: ShopifyCollectionConnection;
+    tags?: string[];
   };
 };
 
 export type ShopifyVariantPayload = {
+  barcodeValues?: string[];
+  barcodeCoverage?: 'legacy' | 'complete';
+  productTags?: string[];
   sku: string | null;
   productName: string;
   variantName: string | null;

@@ -1,5 +1,6 @@
 import {
   mapShopifyVariant,
+  catalogQuery,
   SHOPIFY_CATALOG_QUERY,
   validateShopifyLocation,
   type ShopifyVariantNode,
@@ -145,12 +146,13 @@ export function createCatalogRequest(input: {
  */
 export async function fetchShopifyCatalogPage(input: {
   cursor: string | null;
+  apiVersion?: string;
   locationId: string;
   request: CatalogRequest;
   observedNow?: () => string;
   onCollectionPage?: (productId: string, evidence: { cursor: string | null; hasNextPage: boolean; membershipCount: number; observedAt: string }) => void;
 }): Promise<ShopifySyncPage<ShopifyVariantPayload>> {
-  const data = object(await input.request(SHOPIFY_CATALOG_QUERY, {
+  const data = object(await input.request(input.apiVersion ? catalogQuery(input.apiVersion) : SHOPIFY_CATALOG_QUERY, {
     cursor: input.cursor,
     locationId: input.locationId,
   }));
@@ -213,13 +215,35 @@ export async function fetchShopifyCatalogPage(input: {
     firstPages.set(product.id, firstPage);
   }
   return {
-    variants: variants.map((variant) => mapShopifyVariant(variant, {
+    variants: variants.map((variant) => ({ ...mapShopifyVariant(variant, {
       currencyCode,
       contentObservedAt,
       locationId: input.locationId,
       collectionObservation: snapshots.get(variant.product.id)!,
-    })),
+    }), ...readCatalogMetadata(variant, input.apiVersion) })),
     endCursor: pageInfo.endCursor as string | null,
     hasNextPage: pageInfo.hasNextPage,
   };
+}
+
+export function readCatalogMetadata(variant: ShopifyVariantNode, version?: string) {
+  if (!version) return {};
+  const tags = variant.product.tags;
+  if (!Array.isArray(tags) || tags.some(tag => typeof tag !== "string")) {
+    throw new Error("Shopify returned invalid product tags");
+  }
+  const connection = variant.barcodes;
+  if (version === "2026-10") {
+    if (!Array.isArray(connection?.nodes) || connection.nodes.length > 20 ||
+        connection.pageInfo?.hasNextPage !== false ||
+        connection.nodes.some(node => typeof node?.value !== "string")) {
+      throw new Error("Shopify returned an incomplete barcode observation");
+    }
+    return { barcodeValues: [...new Set(connection.nodes.map(node => node.value))], barcodeCoverage: "complete" as const, productTags: tags };
+  }
+  const code = variant.barcode;
+  if (code !== null && typeof code !== "string") {
+    throw new Error("Shopify returned an invalid legacy barcode");
+  }
+  return { barcodeValues: code === null ? [] : [code], barcodeCoverage: "legacy" as const, productTags: tags };
 }

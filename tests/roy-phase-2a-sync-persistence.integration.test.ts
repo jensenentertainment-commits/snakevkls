@@ -71,7 +71,9 @@ test("v2 RPC is service-only with hardened search path and no changed RLS", asyn
 test("application sends one normalized page RPC and reads the specific authoritative run", async () => {
   const source = await read("lib/shopify/sync-products.ts");
   assert.match(source, /prepareShopifyPersistencePage\(page\.variants\)/);
-  assert.match(source, /"apply_shopify_sync_page_v2"/);
+  assert.match(source, /"apply_shopify_catalog_metadata_page_v1"/);
+  const migration = await read("supabase/migrations/20261201120000_product_barcodes_and_tags.sql");
+  assert.match(migration, /result := public\.apply_shopify_sync_page_v2\(/);
   assert.match(source, /expected_pages_processed: expectedPagesProcessed/);
   assert.match(source, /page_products: payload\.products/);
   assert.match(source, /page_variants: payload\.variants/);

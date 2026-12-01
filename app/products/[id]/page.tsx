@@ -6,6 +6,7 @@ import { placementRequest, type PlacementAction } from "@/lib/inventory/placemen
 import { useCallback, useEffect, useState, useRef } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import ProductLabels from "../../components/products/ProductLabels";
 import RoleGate from "../../components/auth/RoleGate";
 import QuantityDiff from "../../components/products/QuantityDiff";
 import { getMeta } from "../../components/products/utils";
@@ -171,6 +172,10 @@ const { data: activityData, error: activityLoadError } = await supabase
             alt={product.product_name}
             className="h-full w-full object-cover"
           />
+          <section className="space-y-2 px-5 py-4">
+            <h2 className="font-semibold">Strekkoder, tagger og etiketter</h2>
+            <ProductLabels key={product.id} products={[product]} onSaved={load} />
+          </section>
         </div>
       </div>
     ) : undefined

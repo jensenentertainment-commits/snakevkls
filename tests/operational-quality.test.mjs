@@ -54,7 +54,19 @@ test('product endpoint authorization precedes RPC and errors are not empty resul
  const req={nextUrl:{searchParams:new URLSearchParams()}};
  const denied=route('app/api/products/route.ts',{authorized:false});assert.equal((await denied.handler.GET(req)).status,403);assert.equal(denied.calls.length,0);
  const failed=route('app/api/products/route.ts',{error:{code:'network'}});assert.equal((await failed.handler.GET(req)).status,503);
- const ok=route('app/api/products/route.ts');assert.equal((await ok.handler.GET(req)).status,200);assert.equal(ok.calls[0].name,'read_product_page_v1');
+ const ok=route('app/api/products/route.ts');assert.equal((await ok.handler.GET(req)).status,200);assert.equal(ok.calls[0].name,'read_product_page_v2');
+});
+test('product barcode preference requires authorization, JSON and a variant UUID',async()=>{
+ const path='app/api/products/route.ts';
+ const request={headers:{get:()=> 'application/json'},json:async()=>({id:id(2),code:'001'})};
+ const denied=route(path,{authorized:false});
+ assert.equal((await denied.handler.PATCH(request)).status,403);
+ assert.equal(denied.calls.length,0);
+ const allowed=route(path);
+ assert.equal((await allowed.handler.PATCH({...request,json:async()=>({id:'sku',code:'001'})})).status,400);
+ assert.equal((await allowed.handler.PATCH(request)).status,200);
+ assert.equal(allowed.calls[0].name,'set_product_preferred_barcode_v1');
+ assert.equal(allowed.calls[0].args.code,'001');
 });
 test('withdrawal authorization, rejected legacy contract, uncertain versus rollback',async()=>{
  const path='app/api/inventory/stock-movement/route.ts',request={json:async()=>command};

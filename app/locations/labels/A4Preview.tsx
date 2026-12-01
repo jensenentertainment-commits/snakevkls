@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { A4_GAP, A4_MARGIN, a4Layout, splitLabelSheets } from "@/lib/labels/a4";
 
+import LabelPreviewNavigation from "@/app/components/labels/LabelPreviewNavigation";
+
 type Label = { id: string; code: string; qr: string; printKey: string };
 
 export function A4Preview({ labels, width, height, selected, onSelect }: {
@@ -27,9 +29,7 @@ export function A4Preview({ labels, width, height, selected, onSelect }: {
     {layout && <>
       <div className="no-print mb-3 flex flex-wrap items-center gap-3 text-sm">
         <p aria-live="polite">{layout.orientation === "portrait" ? "Stående" : "Liggende"} A4 · {layout.columns} × {layout.rows} = {layout.capacity} etiketter per ark · {labels.length} etiketter · {sheets.length} ark</p>
-        <button type="button" disabled={current === 0} onClick={() => setPage(current - 1)}>Forrige ark</button>
-        <span>Ark {sheets.length ? current + 1 : 0} av {sheets.length}</span>
-        <button type="button" disabled={current >= sheets.length - 1} onClick={() => setPage(current + 1)}>Neste ark</button>
+        <LabelPreviewNavigation page={current} pages={sheets.length} unit="ark" onPage={setPage} />
         <label>Zoom <select value={zoom} onChange={e => setZoom(Number(e.target.value))}>
           <option value={1}>Tilpass</option><option value={1.5}>150 %</option><option value={2}>200 %</option>
         </select></label>

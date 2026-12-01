@@ -32,18 +32,25 @@ const request = createCatalogRequest({ shop, apiVersion: '2026-10', accessToken:
 assert.equal(connection.inventory_location_id, 'gid://shopify/Location/85909340466');
 const identity = await request('query { shop { myshopifyDomain } }', {});
 assert.equal(identity.shop.myshopifyDomain, shop);
-const first = await fetchShopifyCatalogPage({ cursor: null, locationId: connection.inventory_location_id, request });
+const first = await fetchShopifyCatalogPage({ cursor: null, locationId: connection.inventory_location_id, apiVersion: '2026-10', request });
 let second = null;
-if (first.hasNextPage) second = await fetchShopifyCatalogPage({ cursor: first.endCursor, locationId: connection.inventory_location_id, request });
+if (first.hasNextPage) second = await fetchShopifyCatalogPage({ cursor: first.endCursor, locationId: connection.inventory_location_id, apiVersion: '2026-10', request });
 if (second) assert.ok(second.variants.every(v => !first.variants.some(p => p.shopifyVariantId === v.shopifyVariantId)));
 const schema = await request('query { __type(name: "ProductVariant") { fields { name type { kind name ofType { kind name } } } } products(first: 1, query: "status:active") { nodes { tags } } }', {});
+const sampled = [...first.variants, ...(second?.variants ?? [])];
+const codes = sampled.flatMap(variant => variant.barcodeValues ?? []);
+const taggedVariants = sampled.filter(variant => variant.productTags?.length).length;
+const multiBarcodeVariants = sampled.filter(variant => (variant.barcodeValues?.length ?? 0) > 1).length;
 const barcode = schema.__type.fields.find(f => f.name === 'barcodes');
 const report = { observedAt: new Date().toISOString(), readOnly: true, shopIdentityVerified: true,
   apiVersions: [...versions], calls, catalogPages: second ? 2 : 1,
   variantsValidated: first.variants.length + (second?.variants.length ?? 0),
+  barcodeValuesObserved: codes.length, taggedVariants, multiBarcodeVariants,
+  leadingZeroValues: codes.filter(code => /^0[0-9]/.test(code)).length,
   tagsReadable: Array.isArray(schema.products.nodes[0]?.tags),
   barcodeConnection: barcode?.type ?? null,
-  limitations: ['Bounded catalog read, not a full sync', 'No barcode import or writes', 'No database mutation'] };
+  limitations: ['Bounded catalog read, not a full sync', 'No barcode or tag import or writes', 'No database mutation'] };
 mkdirSync('coverage/catalog-sync', { recursive: true });
 writeFileSync('coverage/catalog-sync/api-2026-10-read.json', JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report, null, 2));
+assert.ok(codes.length && taggedVariants, 'Sample must contain real barcodes and product tags');

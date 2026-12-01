@@ -9,6 +9,7 @@ import { LagerViewTabs } from "../components/lager/LagerViewTabs";
 import SnakeToast from "../components/SnakeToast";
 import { useSearchParams } from "next/navigation";
 import { useRef } from "react";
+import ProductLabels from "../components/products/ProductLabels";
 import CatalogSyncAdmin from "../components/products/CatalogSyncAdmin";
 import ProductIdentity from "../components/products/ProductIdentity";
 import QuantityDiff from "../components/products/QuantityDiff";
@@ -32,7 +33,16 @@ import type { Role } from "@/lib/auth/roles";
 function ProductsPageContent() {
   const [page,setPage]=useState(1);
   const [matchedTotal,setMatchedTotal]=useState(0);
-  const [summary,setSummary]=useState({total:0,missing:0,diff:0});
+  const [summary,setSummary]=useState({
+    total:0, missing:0, diff:0, barcodePresent:0, barcodeMissing:0, barcodeUnknown:0, tagsUnknown:0, barcodeDuplicate:0, barcodeProblem:0,
+  });
+  const [tags, setTags] = useState<string[]>([]);
+  const [tag, setTag] = useState("");
+  const [barcodeInput, setBarcodeInput] = useState("");
+  const [barcode, setBarcode] = useState("");
+  const [barcodeStatus, setBarcodeStatus] = useState("all");
+  const [barcodeMatches, setBarcodeMatches] = useState(0);
+  const [showLabels, setShowLabels] = useState(false);
   const [collections,setCollections]=useState<{title:string;handle:string|null}[]>([]);
   const [loadError,setLoadError]=useState<string|null>(null);
   const [inventoryId,setInventoryId]=useState('');
@@ -102,13 +112,22 @@ function showToast(message: string, tone: "success" | "error" = "success") {
     const sequence=++requestSequence.current;setLoading(true);setLoadError(null);
     try {
       const params=new URLSearchParams({q:query,status:statusFilter,zone:zoneFilter,location:locationFilter,collection:collectionFilter,sort:sortMode,page:String(page)});
+      if (barcode) {
+        // An exact scan searches the whole register, independent of stock and tag filters.
+        for (const key of ["q", "status", "zone", "location", "collection"]) params.delete(key);
+        params.set("barcode", barcode);
+      } else {
+        params.set("tag", tag);
+        params.set("barcodeStatus", barcodeStatus);
+      }
       const response=await fetch('/api/products?'+params,{cache:'no-store'});const data=await response.json();
       if(!response.ok)throw Error(data.error||'Kunne ikke hente produkter');
       if(sequence!==requestSequence.current)return;
       setProducts(data.products);setLocations(data.locations);setZones(data.zones);setCollections(data.collections);setSummary(data.summary);setMatchedTotal(data.total);setPage(data.page);
+      setTags(data.tags);setBarcodeMatches(data.barcodeMatches);
     } catch(error) {if(sequence===requestSequence.current){setLoadError(error instanceof Error?error.message:'Kunne ikke hente produkter');setProducts([]);}}
     finally {if(sequence===requestSequence.current)setLoading(false);}
-  },[query,statusFilter,zoneFilter,locationFilter,collectionFilter,sortMode,page]);
+  },[query,statusFilter,zoneFilter,locationFilter,collectionFilter,sortMode,page,barcode,barcodeStatus,tag]);
   useEffect(() => {
     // Fetch lifecycle: mark a new request loading and invalidate its result on cleanup.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -223,7 +242,58 @@ const {
     </>
   }
 />
-{!loading&&!loadError&&<div className="px-5 py-3 text-sm text-snake-text-secondary">{total} aktive produkter · {missingCount} med positiv beholdning uten gyldig lokasjon · {diffCount} med registrert beholdningsforskjell (ikke bekreftede lagerfeil).</div>}
+<section className="space-y-3 border-t border-snake-border-default px-5 py-4">
+  <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
+    event.preventDefault();
+    setPage(1);
+    setBarcode(barcodeInput);
+    setShowLabels(true);
+  }}>
+    <label className="grid gap-1 text-sm">Skann eller skriv strekkode
+      <input type="text" autoComplete="off" spellCheck={false} maxLength={250}
+        className="rounded-snake-action border border-snake-border-default p-2"
+        value={barcodeInput} onChange={event => setBarcodeInput(event.target.value)} />
+    </label>
+    <button type="submit" className="rounded-snake-action border border-snake-border-default p-2">Finn strekkode</button>
+    {barcode && <button type="button" className="rounded-snake-action border border-snake-border-default p-2"
+      onClick={() => { setBarcode(""); setBarcodeInput(""); setPage(1); }}>Avslutt oppslag</button>}
+  </form>
+  {barcode && !loading && !loadError && <p role="status">
+    {barcodeMatches === 0 ? "Ingen treff blant strekkodene som er synkronisert til Snake." :
+      barcodeMatches === 1 ? "Én variant har denne strekkoden." :
+      barcodeMatches + " varianter har denne strekkoden. Kontroller produkt og variant før du velger."}
+  </p>}
+  {!barcode && <div className="flex flex-wrap items-end gap-3">
+    <label className="grid gap-1 text-sm">Strekkodestatus
+      <select className="rounded-snake-action border border-snake-border-default p-2" value={barcodeStatus}
+        onChange={event => { setBarcodeStatus(event.target.value); setPage(1); setShowLabels(true); }}>
+        <option value="all">Alle aktive varianter</option>
+        <option value="present">Med kode</option>
+        <option value="missing">Bekreftet uten kode</option>
+        <option value="unknown">Ukjent strekkodestatus</option>
+        <option value="duplicate">Duplikater</option>
+        <option value="problem">Problematiske</option>
+      </select>
+    </label>
+    <label className="grid gap-1 text-sm">Produkttagg
+      <select className="max-w-60 rounded-snake-action border border-snake-border-default p-2" value={tag}
+        onChange={event => { setTag(event.target.value); setPage(1); }}>
+        <option value="">Alle tagger</option>
+        {tags.map(value => <option key={value}>{value}</option>)}
+      </select>
+    </label>
+  </div>}
+  {!loading && !loadError && !barcode && <p className="text-sm text-snake-text-secondary">
+    {summary.barcodePresent} med kode · {summary.barcodeMissing} bekreftet uten kode · {summary.barcodeUnknown} med ukjent strekkodestatus · {summary.tagsUnknown} med ukjent taggstatus · {summary.barcodeDuplicate} med duplikat · {summary.barcodeProblem} med problematiske koder
+    {barcodeStatus !== "all" && " · Inkludert inaktive varianter"}
+  </p>}
+  <button type="button" aria-expanded={showLabels} aria-controls="product-labels-panel" onClick={() => setShowLabels(!showLabels)}
+    className="rounded-snake-action border border-snake-border-default p-2">Strekkoder og produktetiketter</button>
+  <div id="product-labels-panel" hidden={!showLabels}>
+    <ProductLabels lookupCode={barcode} visible={showLabels} products={showLabels && !loading && !loadError ? products : []} onSaved={loadData} />
+  </div>
+</section>
+{!loading&&!loadError&&<div className="px-5 py-3 text-sm text-snake-text-secondary">{total} {barcode || barcodeStatus !== "all" ? "varianter" : "aktive varianter"} · {missingCount} med positiv beholdning uten gyldig lokasjon · {diffCount} med registrert beholdningsforskjell (ikke bekreftede lagerfeil).</div>}
 {loadError&&<div role="alert" className="p-5 text-snake-danger">{loadError} <button className="underline" onClick={()=>void loadData()}>Prøv igjen</button></div>}
   <div
   ref={tableRef}
@@ -249,7 +319,7 @@ const {
     <p className="shrink-0 text-xs font-semibold uppercase tracking-[0.14em] text-snake-text-disabled sm:pt-1 sm:text-right">
       {loading
         ? "Henter produkter"
-        : loadError ? "Henting feilet" : `Viser ${filtered.length} av ${matchedTotal} treff · ${total} aktive produkter totalt`}
+        : loadError ? "Henting feilet" : `Viser ${filtered.length} av ${matchedTotal} treff · ${total} varianter totalt`}
     </p>
 
     {query && (

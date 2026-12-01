@@ -54,7 +54,7 @@ test('product endpoint authorization precedes RPC and errors are not empty resul
  const req={nextUrl:{searchParams:new URLSearchParams()}};
  const denied=route('app/api/products/route.ts',{authorized:false});assert.equal((await denied.handler.GET(req)).status,403);assert.equal(denied.calls.length,0);
  const failed=route('app/api/products/route.ts',{error:{code:'network'}});assert.equal((await failed.handler.GET(req)).status,503);
- const ok=route('app/api/products/route.ts');assert.equal((await ok.handler.GET(req)).status,200);assert.equal(ok.calls[0].name,'read_product_page_v2');
+ const ok=route('app/api/products/route.ts');assert.equal((await ok.handler.GET(req)).status,200);assert.equal(ok.calls[0].name,'read_product_page_v3');
 });
 test('product barcode preference requires authorization, JSON and a variant UUID',async()=>{
  const path='app/api/products/route.ts';

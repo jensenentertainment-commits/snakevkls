@@ -36,6 +36,7 @@ export type ProductRow = {
   product_tags_observed?: boolean;
   preferred_barcode?: string | null;
   barcode_duplicate?: boolean;
+  shared_barcode_values?: string[];
   barcode_problem?: boolean;
   product_tags?: string[];
   shopify_price_minor?: number | null;

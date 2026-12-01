@@ -10,6 +10,6 @@ export function productQuery(params: URLSearchParams) {
     !['all', 'present', 'missing', 'unknown', 'duplicate', 'problem'].includes(barcodeFilter)) {
     throw Error('Ugyldig strekkode- eller taggfilter');
   }
-  return { barcode_query: barcode, barcode_filter: barcodeFilter, tag_filter: tag, search_text:search,status_filter:status,sort_direction:sort,page_number:page,page_size:50,
+  return { include_inactive: params.get('inactive') === '1', barcode_query: barcode, barcode_filter: barcodeFilter, tag_filter: tag, search_text:search,status_filter:status,sort_direction:sort,page_number:page,page_size:50,
     zone_filter:id('zone'),location_filter:id('location'),product_id:id('id'),collection_filter:params.get('collection')==='all'?null:params.get('collection') };
 }

@@ -75,10 +75,9 @@ export default function CatalogSyncAdmin({ onProgress }: { onProgress: () => Pro
 
   const state = status ? catalogRunState(status) : null;
   const runInfo = status?.latest;
-  return <details className="border-b border-snake-border-default px-4 py-3 sm:px-6">
-    <summary className="cursor-pointer text-sm font-semibold">Shopify-katalog · {loading ? "Henter status …" : state?.label ?? "Status utilgjengelig"}</summary>
+  return <details className="border-b border-snake-border-default px-4 py-2">
+    <summary className="cursor-pointer text-sm font-semibold">Shopify-katalog · {loading ? "Henter status …" : state?.label ?? "Status utilgjengelig"}{busy && " · Synkroniserer"}{error && " · Feil"}<span className="ml-2 font-normal text-snake-text-muted">Sist: {timestamp(status?.lastSuccessful?.completedAt)}</span></summary>
     <div className="mt-3 space-y-3 text-sm">
-      <p>Alle aktive Shopify-varianter, også uten nettbutikkpublisering. Fysisk Snake-beholdning endres ikke.</p>
       <p>Siste vellykkede synkronisering: <strong>{status ? timestamp(status.lastSuccessful?.completedAt) : "Ukjent – status ikke hentet"}</strong></p>
       {runInfo && <div aria-live="polite">
         <p>{state?.label} · {runInfo.processedCount} varianter behandlet · {runInfo.pagesProcessed} sider lagret</p>

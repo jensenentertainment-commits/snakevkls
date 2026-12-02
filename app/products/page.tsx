@@ -6,6 +6,7 @@ import { Search, SlidersHorizontal, Tags } from "lucide-react";
 import { Button } from "../components/design-system/Button";
 import SnakeToast from "../components/SnakeToast";
 import { useSearchParams } from "next/navigation";
+import BarcodeLab from "./barcode-lab/BarcodeLab";
 import { useRef } from "react";
 import ProductLabels from "../components/products/ProductLabels";
 import CatalogSyncAdmin from "../components/products/CatalogSyncAdmin";
@@ -38,6 +39,7 @@ function ProductsPageContent() {
   const [barcodeStatus, setBarcodeStatus] = useState("all");
   const [barcodeMatches, setBarcodeMatches] = useState(0);
   const [showLabels, setShowLabels] = useState(false);
+  const [showAssignment, setShowAssignment] = useState(false);
   const [collections,setCollections]=useState<{title:string;handle:string|null}[]>([]);
   const [loadError,setLoadError]=useState<string|null>(null);
   const [inventoryId,setInventoryId]=useState('');
@@ -177,6 +179,10 @@ const {
     ["duplicate", "Konflikter", summary.barcodeDuplicate],
   ] as const;
 
+  if (process.env.NODE_ENV === "development" && role === "admin" && showAssignment) {
+    return <BarcodeLab selected={selectedRows} onBack={() => { setShowAssignment(false); void loadData(); }} />;
+  }
+
   return (
     <>
       <section className="min-w-0 rounded-snake-card border border-snake-border-default bg-snake-surface text-snake-text-primary">
@@ -255,6 +261,8 @@ const {
         <div className="flex flex-wrap items-center justify-between gap-2 border-y border-snake-border-default bg-snake-surface-subtle px-4 py-2">
           <span className="text-sm" aria-live="polite">{loading ? "Henter …" : matchedTotal + " treff"} · {selectedRows.length} varianter valgt</span>
           <div className="flex flex-wrap items-center gap-2">
+            {process.env.NODE_ENV === "development" && role === "admin" &&
+              <Button type="button" size="sm" variant="secondary" onClick={() => setShowAssignment(true)}>Tildel strekkoder</Button>}
             {!!selectedRows.length && <button type="button" className={button} onClick={() => { setSelected({}); setShowLabels(false); }}>Fjern valg</button>}
             <Button size="sm" variant="secondary" disabled={!selectedRows.length}
               aria-expanded={showLabels} aria-controls="product-labels-panel"

@@ -18,8 +18,15 @@ type PrintDocument = {
 const fieldClass = "h-9 max-w-full rounded-snake-control border border-snake-border-default bg-snake-surface px-2 text-sm";
 const buttonClass = "rounded-snake-action border border-snake-border-default px-3 py-2 disabled:opacity-50";
 
-export default function ProductLabels({ products, onSaved, visible = true, lookupCode = "", bulk = false }: { products: ProductRow[]; onSaved: () => void; visible?: boolean; lookupCode?: string; bulk?: boolean }) {
-  const [selection, setSelection] = useState<Record<string, Selection>>({});
+export default function ProductLabels({ products, onSaved, visible = true, lookupCode = "", bulk = false, assignmentId }: {
+  products: ProductRow[]; onSaved: () => void; visible?: boolean; lookupCode?: string; bulk?: boolean; assignmentId?: string;
+}) {
+  const isolated = Boolean(assignmentId);
+  const [selection, setSelection] = useState<Record<string, Selection>>(() => isolated
+    ? Object.fromEntries(products.slice(0, 500).flatMap(product => {
+      const code = product.barcode_values?.[0];
+      return code ? [[product.id, { product, code, copies: 1, explicit: true }]] : [];
+    })) : {});
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [mode, setMode] = useState<"a4" | "roll">("a4");
   const [width, setWidth] = useState(80);
@@ -86,10 +93,11 @@ export default function ProductLabels({ products, onSaved, visible = true, looku
     setPrinting(true);
     setMessage("");
     try {
-      const response = await fetch("/api/products", {
+      const labels = selected.map(item => ({ id: item.product.id, code: item.code }));
+      const response = await fetch(assignmentId ? "/api/products/barcode-lab" : "/api/products", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(selected.map(item => ({ id: item.product.id, code: item.code }))),
+        body: JSON.stringify(assignmentId ? { action: "validate", id: assignmentId, labels } : labels),
       });
       const result = await response.json();
       if (!response.ok || result.ok !== true) {
@@ -144,7 +152,8 @@ export default function ProductLabels({ products, onSaved, visible = true, looku
         const fitsWidth = code128FitsLabel(symbol, width);
         return <li key={product.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
           <div className="min-w-0 break-words">
-            <a className="font-semibold underline" href={"/products/" + product.id}>{product.product_name}</a>
+            {isolated ? <span className="font-semibold">{product.product_name}</span> :
+              <a className="font-semibold underline" href={"/products/" + product.id}>{product.product_name}</a>}
             {product.variant_name && <span> · {product.variant_name}</span>}
             {product.active === false && <span> · Inaktiv</span>}
             <p className="text-sm">{codes.length ? codes.map(value => JSON.stringify(value)).join(" · ") :
@@ -166,8 +175,8 @@ export default function ProductLabels({ products, onSaved, visible = true, looku
               <option value="">Velg kode</option>
               {printableCodes.map(value => <option key={value} value={value}>{JSON.stringify(value)}</option>)}
             </select>
-            <button type="button" className={buttonClass} disabled={saving || code === (product.preferred_barcode ?? "")}
-              onClick={() => void savePreference(product, code)}>{code ? "Lagre som foretrukket" : "Fjern preferanse"}</button>
+            {!isolated && <button type="button" className={buttonClass} disabled={saving || code === (product.preferred_barcode ?? "")}
+              onClick={() => void savePreference(product, code)}>{code ? "Lagre som foretrukket" : "Fjern preferanse"}</button>}
             <button type="button" className={buttonClass} disabled={!code} onClick={() => {
               setSelection(previous => ({ ...previous, [product.id]: { product, code, explicit: requiresChoice, copies: previous[product.id]?.copies ?? 1 } }));
               setPreviewPage(0);

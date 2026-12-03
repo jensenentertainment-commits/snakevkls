@@ -18,10 +18,11 @@ type PrintDocument = {
 const fieldClass = "h-9 max-w-full rounded-snake-control border border-snake-border-default bg-snake-surface px-2 text-sm";
 const buttonClass = "rounded-snake-action border border-snake-border-default px-3 py-2 disabled:opacity-50";
 
-export default function ProductLabels({ products, onSaved, visible = true, lookupCode = "", bulk = false, assignmentId }: {
+export default function ProductLabels({ products, onSaved, visible = true, lookupCode = "", bulk = false, assignmentId, verifyRegistrationLabel }: {
   products: ProductRow[]; onSaved: () => void; visible?: boolean; lookupCode?: string; bulk?: boolean; assignmentId?: string;
+  verifyRegistrationLabel?: (code: string) => Promise<boolean>;
 }) {
-  const isolated = Boolean(assignmentId);
+  const isolated = Boolean(assignmentId || verifyRegistrationLabel);
   const [selection, setSelection] = useState<Record<string, Selection>>(() => isolated
     ? Object.fromEntries(products.slice(0, 500).flatMap(product => {
       const code = product.barcode_values?.[0];
@@ -94,16 +95,24 @@ export default function ProductLabels({ products, onSaved, visible = true, looku
     setMessage("");
     try {
       const labels = selected.map(item => ({ id: item.product.id, code: item.code }));
-      const response = await fetch(assignmentId ? "/api/products/barcode-lab" : "/api/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(assignmentId ? { action: "validate", id: assignmentId, labels } : labels),
-      });
-      const result = await response.json();
-      if (!response.ok || result.ok !== true) {
-        setMessage(result.error ?? "Kunne ikke kontrollere strekkodene før utskrift.");
-        if (response.status === 409) onSaved();
-        return;
+      if (verifyRegistrationLabel) {
+        if (labels.length !== 1 || !await verifyRegistrationLabel(labels[0].code)) {
+          setMessage("Koden er delt eller har endret seg. Oppdater etikettvalget.");
+          onSaved();
+          return;
+        }
+      } else {
+        const response = await fetch(assignmentId ? "/api/products/barcode-lab" : "/api/products", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(assignmentId ? { action: "validate", id: assignmentId, labels } : labels),
+        });
+        const result = await response.json();
+        if (!response.ok || result.ok !== true) {
+          setMessage(result.error ?? "Kunne ikke kontrollere strekkodene før utskrift.");
+          if (response.status === 409) onSaved();
+          return;
+        }
       }
       flushSync(() => setPrintDocument({ sheets, width, height, layout, includePrice, pageSize }));
       try {

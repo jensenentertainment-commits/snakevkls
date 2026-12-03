@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import SnakeHero from "../components/SnakeHero";
 import SnakeToolbar from "../components/SnakeToolbar";
 import RoleGate from "../components/auth/RoleGate";
+import UserPermissions from "@/app/components/settings/UserPermissions";
 import type { Role } from "@/lib/auth/roles";
 
 
@@ -575,6 +576,7 @@ const filteredZones = useMemo(() => {
               ? "Deaktiver"
               : "Aktiver"}
         </button>
+        <UserPermissions key={user.role + String(user.active)} userId={user.id} />
       </div>
     ))}
   </div>

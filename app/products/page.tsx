@@ -67,6 +67,7 @@ function ProductsPageContent() {
   const [recentlyUpdated, setRecentlyUpdated] = useState(false);
   const searchParams = useSearchParams();
 
+const [canRegister, setCanRegister] = useState(false);
 const [role, setRole] = useState<Role | null>(null);
 
 useEffect(() => {
@@ -76,6 +77,10 @@ useEffect(() => {
     if (!user) return;
     const { data } = await supabase.from("profiles").select("role, active").eq("id", user.id).single();
     if (active) setRole(data?.active ? (data.role as Role) : null);
+    if (data?.active && (process.env.NODE_ENV !== "development" || process.env.NEXT_PUBLIC_QUICK_REGISTRATION === "1")) {
+      const response = await fetch("/api/products/quick-registration", { cache: "no-store" }).catch(() => null);
+      if (active) setCanRegister(response?.ok === true);
+    }
   }
   void loadRole();
   return () => { active = false; };
@@ -188,6 +193,8 @@ const {
       <section className="min-w-0 rounded-snake-card border border-snake-border-default bg-snake-surface text-snake-text-primary">
         <header className="flex flex-wrap items-end justify-between gap-3 rounded-t-snake-card bg-snake-hero px-3 py-3 text-snake-text-on-dark sm:px-5 sm:py-4">
           <h1 className="text-[length:var(--snake-text-display-page-mobile-size)] leading-tight font-semibold tracking-tight">Produkter</h1>
+          {canRegister &&
+            <Button href="/products/quick-registration" size="sm" variant="secondary">Nytt produkt</Button>}
           <form role="search" className="flex w-full flex-wrap items-center gap-2 sm:w-auto" onSubmit={event => {
             event.preventDefault();
             setPage(1);

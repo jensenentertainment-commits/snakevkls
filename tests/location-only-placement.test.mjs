@@ -49,7 +49,7 @@ test('both product pages use location dialog; no zone-only write controls remain
 
 test('opening placement selects product and initializes existing or empty inventory', () => {
   const source = readFileSync('app/products/page.tsx', 'utf8');
-  const fn = source.slice(source.indexOf('function selectInventory('), source.indexOf('const {\n  handleSave'));
+  const fn = source.slice(source.indexOf('function selectInventory('), source.search(/const \{\s+handleSave/));
   let editing, location, quantity, inventory;
   const ctx = { setEditing: v => editing = v, setInventoryId: v => inventory = v, setNewLocation: v => location = v, setNewQuantity: v => quantity = v };
   vm.runInNewContext(ts.transpileModule(fn, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, ctx);

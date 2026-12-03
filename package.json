@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test",
+    "test": "node scripts/run-tests.mjs",
     "roy:phase2a": "node scripts/roy-phase2a/cli.ts"
   },
   "dependencies": {

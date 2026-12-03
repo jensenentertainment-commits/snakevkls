@@ -51,7 +51,10 @@ test("legacy inventory and Viper regression contracts remain in the suite", asyn
   const packageJson = JSON.parse(await readFile("package.json", "utf8"));
   const stock = await readFile("tests/stock-movement.integration.test.ts", "utf8");
   const viper = await readFile("tests/viper-p3.integration.test.ts", "utf8");
-  assert.equal(packageJson.scripts.test, "node --test");
+  assert.equal(packageJson.scripts.test, "node scripts/run-tests.mjs");
+  const runner = await readFile("scripts/run-tests.mjs", "utf8");
+  assert.match(runner, /"tests"/);
+  assert.match(runner, /"\-\-test"/);
   assert.match(stock, /apply_stock_movement/);
   assert.match(stock, /updates inventory and writes both logs atomically/i);
   assert.match(viper, /completion validates all inventory before any deduction/i);

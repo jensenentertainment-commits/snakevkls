@@ -8,6 +8,7 @@ import { normalizeFull } from "./full-workspace.ts";
 import { productionRegistrationConfig, registrationDatabase } from "./runtime.ts";
 import { requireRegistrant } from "./store.ts";
 import { QUICK_REGISTRATION_LIMIT } from "./quick-registration.ts";
+import { preflightStep } from "./preflight-log.ts";
 
 const devShop = "jensendigita.myshopify.com";
 const version = "2026-10";
@@ -55,7 +56,8 @@ export async function pilotContext(actor:string) {
   if(!pilotSelected()) return null;
   const production = productionRegistrationConfig();
   const shop = production?.shop ?? devShop;
-  const approval=JSON.parse(production?.manifest ?? process.env.SNAKE_4E_APPROVAL ?? "null") as PilotApproval|null;
+  const approval=await preflightStep("configuration", () =>
+    JSON.parse(production?.manifest ?? process.env.SNAKE_4E_APPROVAL ?? "null") as PilotApproval|null);
   const developmentToken=process.env.SNAKE_4E_ACCESS_TOKEN;
   function gate(){
     if (!approval || approval.actor!==actor || !registrationIdPattern.test(actor) || approval.shop!==shop ||
@@ -70,16 +72,18 @@ export async function pilotContext(actor:string) {
   const manifest=gate();
   async function verifyDatabase() {
     if (!production) return;
-    const client = await registrationDatabase().connect();
+    const client = await preflightStep("database_connect", () => registrationDatabase().connect());
     try {
-      await client.query("select private.guard_product_registration_v1()");
-      await requireRegistrant(client, actor);
+      await preflightStep("database_guard", async () => {
+        await client.query("select private.guard_product_registration_v1()");
+        await requireRegistrant(client, actor);
+      });
     } finally { client.release(); }
   }
   await verifyDatabase();
   async function request(query:string,variables:Record<string,unknown>){
     gate();
-    const token = production ? await productionToken(production) : developmentToken!;
+    const token = production ? await preflightStep("shopify_auth", () => productionToken(production)) : developmentToken!;
     gate();
     const response=await fetch("https://"+shop+"/admin/api/"+version+"/graphql.json",{
       method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(20_000),
@@ -112,31 +116,33 @@ export async function pilotContext(actor:string) {
       try { await client.query("rollback"); } finally { client.release(); }
     }
   }
-  const verification=await read(`query SnakePilotPreflight {
-    shop {id myshopifyDomain currencyCode} currentAppInstallation {accessScopes{handle}}
-  }`,{}) as {shop:{id:string;myshopifyDomain:string;currencyCode:string};currentAppInstallation:{accessScopes:{handle:string}[]}};
-  const scopes=new Set(verification.currentAppInstallation.accessScopes.map(scope=>scope.handle));
-  if(verification.shop.id!==manifest.shopId || verification.shop.myshopifyDomain!==shop ||
-      verification.shop.currencyCode!=="NOK" || !scopes.has("write_products") ||
-      ((production || manifest.images?.length) && !scopes.has("write_files")) ||
-      (production && !(scopes.has("read_publications") || scopes.has("read_channels")))) {
-    throw new Error("Shopify pilot preflight failed");
-  }
-  if(production || manifest.images?.length) await read("query SnakeFilePreflight { files(first:1){pageInfo{hasNextPage}} }",{});
-  if (production) {
-    const { metafieldDefinitions } = await read(`query SnakeRegistrationDefinition {
-      metafieldDefinitions(first:2,ownerType:PRODUCT,namespace:"$app:snake_4a",key:"registration_id"){
-        nodes{type{name} capabilities{uniqueValues{enabled}}} pageInfo{hasNextPage}
-      }
-    }`, {}) as { metafieldDefinitions: {
-      nodes: {type:{name:string};capabilities:{uniqueValues:{enabled:boolean}}}[]; pageInfo:{hasNextPage:boolean};
-    } };
-    if (metafieldDefinitions.nodes.length !== 1 || metafieldDefinitions.pageInfo.hasNextPage !== false ||
-        metafieldDefinitions.nodes[0].type.name !== "id" ||
-        metafieldDefinitions.nodes[0].capabilities.uniqueValues.enabled !== true) {
-      throw new Error("Shopify registration identity definition missing");
+  await preflightStep("shopify_preflight", async () => {
+    const verification=await read(`query SnakePilotPreflight {
+      shop {id myshopifyDomain currencyCode} currentAppInstallation {accessScopes{handle}}
+    }`,{}) as {shop:{id:string;myshopifyDomain:string;currencyCode:string};currentAppInstallation:{accessScopes:{handle:string}[]}};
+    const scopes=new Set(verification.currentAppInstallation.accessScopes.map(scope=>scope.handle));
+    if(verification.shop.id!==manifest.shopId || verification.shop.myshopifyDomain!==shop ||
+        verification.shop.currencyCode!=="NOK" || !scopes.has("write_products") ||
+        ((production || manifest.images?.length) && !scopes.has("write_files")) ||
+        (production && !(scopes.has("read_publications") || scopes.has("read_channels")))) {
+      throw new Error("Shopify pilot preflight failed");
     }
-  }
+    if(production || manifest.images?.length) await read("query SnakeFilePreflight { files(first:1){pageInfo{hasNextPage}} }",{});
+    if (production) {
+      const { metafieldDefinitions } = await read(`query SnakeRegistrationDefinition {
+        metafieldDefinitions(first:2,ownerType:PRODUCT,namespace:"$app:snake_4a",key:"registration_id"){
+          nodes{type{name} capabilities{uniqueValues{enabled}}} pageInfo{hasNextPage}
+        }
+      }`, {}) as { metafieldDefinitions: {
+        nodes: {type:{name:string};capabilities:{uniqueValues:{enabled:boolean}}}[]; pageInfo:{hasNextPage:boolean};
+      } };
+      if (metafieldDefinitions.nodes.length !== 1 || metafieldDefinitions.pageInfo.hasNextPage !== false ||
+          metafieldDefinitions.nodes[0].type.name !== "id" ||
+          metafieldDefinitions.nodes[0].capabilities.uniqueValues.enabled !== true) {
+        throw new Error("Shopify registration identity definition missing");
+      }
+    }
+  });
   const verifyUnpublished=async(product:string)=>{
     if (!production) {
       if(!gate().checkedUnpublished?.includes(product)) throw new Error("Manual channel confirmation pending");

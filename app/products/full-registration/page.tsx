@@ -3,6 +3,7 @@ import { requireProductRegistrant } from "@/lib/auth/require-permission";
 import { productionRegistrationConfig, registrationRequestAllowed } from "@/lib/product-registration/runtime";
 import { headers } from "next/headers";
 import { pilotContext, pilotSelected } from "@/lib/product-registration/pilot-transport";
+import { logPreflightFailure } from "@/lib/product-registration/preflight-log";
 import FullRegistration from "./FullRegistration";
 
 export default async function FullRegistrationPage() {
@@ -10,7 +11,7 @@ export default async function FullRegistrationPage() {
   const auth = await requireProductRegistrant();
   if (!auth.ok) notFound();
   if (productionRegistrationConfig()) {
-    try { await pilotContext(auth.user.id); } catch { notFound(); }
+    try { await pilotContext(auth.user.id); } catch (error) { logPreflightFailure(error); notFound(); }
   }
   return <FullRegistration livePilot={pilotSelected()} canWriteCost={auth.access.costWrite} />;
 }

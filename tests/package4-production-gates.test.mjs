@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import { rootCertificates } from "node:tls";
+import { registrationDatabaseCa } from "../lib/product-registration/database-ca.ts";
 
 function load(file, env, deps = {}, extra = {}) {
   const exports = {};
@@ -28,9 +30,48 @@ const env = {
   SNAKE_4_SHOPIFY_CLIENT_ID:"fixture-id", SNAKE_4_SHOPIFY_CLIENT_SECRET:"fixture-secret",
   SNAKE_4_REGISTRATION_APPROVAL:JSON.stringify({actor,shop,shopId,catalogExclusive:true,expiresAt:new Date(Date.now()+60000).toISOString()}),
   SNAKE_4_REGISTRATION_DATABASE_URL:`postgresql://snake_registration_login.${project}:fixture@aws-0-eu-west-1.pooler.supabase.com:5432/postgres`,
+  SNAKE_4_REGISTRATION_DATABASE_CA_PEM:rootCertificates[0],
 };
 const runtimePath = "lib/product-registration/runtime.ts";
 const transportPath = "lib/product-registration/pilot-transport.ts";
+const caModule = {"./database-ca.ts":{registrationDatabaseCa}};
+
+test("CA configuration accepts Vercel PEM representations and rejects invalid input", () => {
+  const pem = rootCertificates[0].trim() + "\n";
+  for (const input of [pem, pem.replaceAll("\n", "\r\n"), pem.replaceAll("\n", "\\n"), pem.replaceAll("\n", "\\r\\n")]) {
+    assert.equal(registrationDatabaseCa(input), pem);
+  }
+  assert.equal(registrationDatabaseCa(pem + rootCertificates[1]), pem + rootCertificates[1].trim() + "\n");
+  for (const invalid of [undefined,"","not a certificate",pem+"unexpected content","-----BEGIN CERTIFICATE-----\nYQ==\n-----END CERTIFICATE-----"]) {
+    assert.equal(registrationDatabaseCa(invalid), null);
+  }
+  let config;
+  const {registrationDatabase}=load(runtimePath,env,{...caModule,pg:{Pool:class {constructor(options){config=options;}}}});
+  registrationDatabase();
+  assert.equal(config.ssl.ca,pem);
+  assert.equal(config.ssl.rejectUnauthorized,true);
+  assert.equal(config.ssl.checkServerIdentity,undefined);
+  assert.equal(new URL(config.connectionString).hostname,"aws-0-eu-west-1.pooler.supabase.com");
+});
+
+test("preflight logs only allowlisted values and leaves expected closures quiet", async () => {
+  const output=[];
+  const {preflightStep,logPreflightFailure}=load("lib/product-registration/preflight-log.ts",{},{
+    "node:crypto":{randomUUID:()=>"test-correlation"},
+  },{Error,console:{warn:value=>output.push(JSON.parse(value))}});
+  const marker="fixture-secret postgres://fixture internal-response";
+  for (const step of ["configuration","database_connect","database_guard","shopify_auth","shopify_preflight"]) {
+    await preflightStep(step,()=>{throw Object.assign(new Error(marker),{code:step==="database_connect"?"SELF_SIGNED_CERT_IN_CHAIN":marker});}).catch(logPreflightFailure);
+  }
+  assert.equal(output.length,5);
+  assert.equal(output[1].code,"SELF_SIGNED_CERT_IN_CHAIN");
+  assert.equal(output[0].code,"FAILED");
+  assert.ok(output.every(row=>Object.keys(row).sort().join(",")==="code,correlationId,event,step"));
+  assert.ok(!JSON.stringify(output).includes(marker));
+  await preflightStep("database_guard",()=>{throw Object.assign(new Error("Product registration is disabled"),{code:"42501"});}).catch(logPreflightFailure);
+  logPreflightFailure(new Error("No authorized registration window"));
+  assert.equal(output.length,5);
+});
 
 test("registration requires explicit production config, concrete database and correct origin", () => {
   for (const patch of [
@@ -38,8 +79,9 @@ test("registration requires explicit production config, concrete database and co
     {NEXT_PUBLIC_SUPABASE_URL:"https://other.supabase.co"},
     {SNAKE_4_REGISTRATION_DATABASE_URL:env.SNAKE_4_REGISTRATION_DATABASE_URL+"?sslmode=disable"},
     {SNAKE_4_REGISTRATION_DATABASE_URL:env.SNAKE_4_REGISTRATION_DATABASE_URL.replace("snake_registration_login","postgres")},
-  ]) assert.equal(load(runtimePath,{...env,...patch},{pg:{}}).productionRegistrationConfig(),null);
-  const { registrationRequestAllowed } = load(runtimePath,env,{pg:{}});
+    {SNAKE_4_REGISTRATION_DATABASE_CA_PEM:undefined}, {SNAKE_4_REGISTRATION_DATABASE_CA_PEM:"invalid ca"},
+  ]) assert.equal(load(runtimePath,{...env,...patch},{...caModule,pg:{}}).productionRegistrationConfig(),null);
+  const { registrationRequestAllowed } = load(runtimePath,env,{...caModule,pg:{}});
   const headers = (host, from) => ({headers:new Headers({host,origin:from})});
   assert.equal(registrationRequestAllowed(headers(new URL(origin).host,origin)),true);
   assert.equal(registrationRequestAllowed(headers(new URL(origin).host,"https://other.example")),false);
@@ -56,13 +98,14 @@ test("production transport checks database before token exchange and rechecks be
     },
     release() {},
   };
-  const runtime=load(runtimePath,env,{pg:{}});
+  const runtime=load(runtimePath,env,{...caModule,pg:{}});
   const transport=load(transportPath,env,{
     "node:crypto":{},"./engine.ts":{registrationIdPattern:/^[0-9a-f-]{36}$/},"./full-workspace.ts":{},
     "./full-shopify.ts":{shopifyFullProvider:options=>options},
     "./shopify.ts":{shopifyRegistrationProvider:options=>options},
     "./store.ts":{requireRegistrant:async()=>{}},
     "./quick-registration.ts":{QUICK_REGISTRATION_LIMIT:50},
+    "./preflight-log.ts":{preflightStep:(_step,run)=>run()},
     "./runtime.ts":{...runtime,registrationDatabase:()=>({connect:async()=>client})},
   },{
     fetch:async(url, init)=>{

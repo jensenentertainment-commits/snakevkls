@@ -23,6 +23,14 @@ Godkjenn utrullingen og det første produksjonsvinduet som separate beslutninger
 
 ## 3. Separat godkjenning av CORS og produksjonspilot
 
+Legg den verifiserte Supabase-CA-en fra Database Settings inn som serverbasert Vercel Config `SNAKE_4_REGISTRATION_DATABASE_CA_PEM` i Production etter separat godkjenning. Bruk PEM uten anførselstegn. Både faktiske linjeskift og transportkodede linjeskift støttes. Behold databasens URL uten query-parametere eller fragment. Pakke 4-poolen verifiserer både sertifikatkjeden mot den eksplisitte CA-en og vertsnavnet med Nodes standardkontroll. En manglende eller ugyldig CA holder registreringen stengt.
+
+Ved CA-rotasjon kontrolleres ny CA og fingeravtrykk mot Supabase Dashboard. Test den nye CA-en mot Session Pooler før godkjent redeploy med stengte aktiveringsporter. Et dokumentert rotasjonsoverlapp kan bruke begge verifiserte CA-er i ett PEM-felt. Fjern gammel CA etter overgang og kontroller tilbakeføringspunktet mot gjeldende sertifikatkjede. Vercel-deployments beholder konfigurasjonen fra sin egen utrulling.
+
+Ved mislykket lesebasert forhåndssjekk returnerer produksjonsruten fortsatt generisk 404. Søk etter `package4_registration_preflight_failed` i Vercel-loggene. Hendelsen inneholder kun fast trinn, tillatt feilkode og en korrelasjons-ID. Lokale tester skal dekke PEM-format, TLS med korrekt og feil CA og vertsnavn, forventede stengte porter og at konstruerte hemmeligheter holdes ute av loggen.
+
+Lokal verifikasjon av TLS-rettingen: riktig Supabase-CA og pooler-vertsnavn ga TLSv1.3. Manglende og feil CA ga `SELF_SIGNED_CERT_IN_CHAIN`. Feil vertsnavn ga `ERR_TLS_CERT_ALTNAME_INVALID`. Håndtrykkene brukte ingen databaselegitimasjon. TypeScript, 674 regresjonstester, produksjonsbuild og lokal HTTP-røykprøve bestod. Lint rapporterte 0 feil og 7 advarsler i uendrede filer. Forbindelsen fra Vercel skal verifiseres gjennom den lesebaserte forhåndssjekken før filvalg i et separat godkjent pilotvindu.
+
 Før CORS-vinduet må endringen for atomisk reservasjon av medie-ID testes lokalt og deployes med registrering sperret. Mediejournalens eksisterende primærnøkkel reserverer medie-ID-en før Shopify-kallet. En tom `resource` markerer en varig reservasjon uten bekreftet mål. En rad med mål og `ready=false` blokkerer også ny bestilling. Bekreftede opplastinger kan gjenbrukes med samme identitet uten Shopify-kall. Endringen krever ingen ny migrasjon eller grant.
 
 Ved avbrudd eller uklart svar, lukk registreringsvinduet og behold journalraden for avstemming. Slett eller nullstill aldri reservasjonen for å prøve samme medie-ID igjen. Ved tilbakeføring til en appversjon uten reservasjonssperren skal databasevinduet lukkes før appen gjeninnsettes.

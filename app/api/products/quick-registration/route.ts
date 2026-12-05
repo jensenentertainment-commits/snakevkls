@@ -4,8 +4,9 @@ import { registrationIdPattern, type RegistrationInput } from "@/lib/product-reg
 import { QUICK_REGISTRATION_LIMIT } from "@/lib/product-registration/quick-registration";
 import { quickWorkspace } from "@/lib/product-registration/quick-workspace";
 
-import { productionRegistrationConfig, registrationRequestAllowed } from "@/lib/product-registration/runtime";
+import { productionPreflightHost, productionRegistrationConfig, registrationRequestAllowed } from "@/lib/product-registration/runtime";
 import { pilotContext } from "@/lib/product-registration/pilot-transport";
+import { logPreflightFailure, preflightStep } from "@/lib/product-registration/preflight-log";
 
 export const runtime = "nodejs";
 
@@ -23,12 +24,21 @@ function isRegistrationInput(value: unknown): value is RegistrationInput {
 }
 
 export async function GET(request: NextRequest) {
-  if (!registrationRequestAllowed(request, false)) return new NextResponse(null, { status: 404 });
+  const productionHost = productionPreflightHost(request);
+  const production = productionHost ? productionRegistrationConfig() : null;
+  if (!productionHost && !registrationRequestAllowed(request, false)) return new NextResponse(null, { status: 404 });
   const auth = await requireProductRegistrant();
-  if (!auth.ok) return auth.response;
-  if (productionRegistrationConfig()) {
-    try { await pilotContext(auth.user.id); }
-    catch { return new NextResponse(null, { status: 404 }); }
+  if (!auth.ok) return productionHost && !production ? new NextResponse(null, { status: 404 }) : auth.response;
+  if (productionHost) {
+    try {
+      await preflightStep("configuration", () => {
+        if (!production) throw new Error("Registration configuration unavailable");
+      });
+      await pilotContext(auth.user.id);
+    } catch (error) {
+      logPreflightFailure(error);
+      return new NextResponse(null, { status: 404 });
+    }
   }
   return NextResponse.json({ available: true }, { headers: { "Cache-Control": "private, no-store" } });
 }
